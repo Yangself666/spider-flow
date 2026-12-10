@@ -22,6 +22,8 @@ import java.lang.reflect.Array;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * SQL执行器
@@ -51,6 +53,8 @@ public class ExecuteSQLExecutor implements ShapeExecutor, Grammerable {
 	public static final String SELECT_RESULT_STREAM = "isStream";
 	public static final String STATEMENT_INSERT_PK = "insertofPk";
 	
+	private static final Pattern SQL_PARAMETER = Pattern.compile("#(.*?)#");
+
 	private static final Logger logger = LoggerFactory.getLogger(ExecuteSQLExecutor.class);
 
 	@Override
@@ -64,8 +68,14 @@ public class ExecuteSQLExecutor implements ShapeExecutor, Grammerable {
 		} else {
 			JdbcTemplate template = new JdbcTemplate(DataSourceUtils.getDataSource(dsId));
 			//把变量替换成占位符
-			List<String> parameters = ExtractUtils.getMatchers(sql, "#(.*?)#", true);
-			sql = sql.replaceAll("#(.*?)#", "?");
+			List<String> parameters = new ArrayList<>();
+			List<Object> expandedValues = new ArrayList<>();
+			if(sql.contains("#*")){
+				sql = expandSqlParameters(sql, variables, parameters, expandedValues);
+			}else{
+				parameters.addAll(ExtractUtils.getMatchers(sql, "#(.*?)#", true));
+				sql = sql.replaceAll("#(.*?)#", "?");
+			}
 			try {
 				Object sqlObject = ExpressionUtils.execute(sql, variables);
 				if(sqlObject == null){
@@ -79,12 +89,16 @@ public class ExecuteSQLExecutor implements ShapeExecutor, Grammerable {
 				ExceptionUtils.wrapAndThrow(e);
 			}
 			int size = parameters.size();
-			Object[] params = new Object[size];
+			Object[] params = expandedValues.isEmpty() ? new Object[size] : expandedValues.toArray();
 			boolean hasList = false;
 			int parameterSize = 0;
 			//当参数中存在List或者数组时，认为是批量操作
 			for (int i = 0; i < size; i++) {
-				Object parameter = ExpressionUtils.execute(parameters.get(i), variables);
+				String expression = parameters.get(i);
+				if(expression == null){
+					continue;
+				}
+				Object parameter = ExpressionUtils.execute(expression, variables);
 				if (parameter != null) {
 					if (parameter instanceof List) {
 						hasList = true;
@@ -172,6 +186,44 @@ public class ExecuteSQLExecutor implements ShapeExecutor, Grammerable {
 			}
 		}
 	}
+	private String expandSqlParameters(String sql, Map<String, Object> variables,
+			List<String> parameters, List<Object> values) {
+		Matcher matcher = SQL_PARAMETER.matcher(sql);
+		StringBuilder statement = new StringBuilder();
+		while(matcher.find()){
+			String expression = matcher.group(1);
+			if(!expression.startsWith("*")){
+				parameters.add(expression);
+				values.add(null);
+				matcher.appendReplacement(statement, "?");
+				continue;
+			}
+			Object collection = ExpressionUtils.execute(expression.substring(1), variables);
+			List<?> items;
+			if(collection == null){
+				items = Collections.emptyList();
+			}else if(collection instanceof Collection){
+				items = new ArrayList<>((Collection<?>) collection);
+			}else if(collection.getClass().isArray()){
+				List<Object> array = new ArrayList<>(Array.getLength(collection));
+				for(int i = 0; i < Array.getLength(collection); i++){
+					array.add(Array.get(collection, i));
+				}
+				items = array;
+			}else{
+				throw new IllegalArgumentException("SQL 列表参数需要集合或数组");
+			}
+			// 空集合绑定一个 NULL，使 IN 条件保持有效且没有匹配记录
+			if(items.isEmpty()){
+				items = Collections.singletonList(null);
+			}
+			parameters.addAll(Collections.nCopies(items.size(), null));
+			values.addAll(items);
+			matcher.appendReplacement(statement, String.join(", ", Collections.nCopies(items.size(), "?")));
+		}
+		return matcher.appendTail(statement).toString();
+	}
+
 	private List<Object[]> convertParameters(Object[] params, int length) {
 		List<Object[]> result = new ArrayList<>(length);
 		int size = params.length;

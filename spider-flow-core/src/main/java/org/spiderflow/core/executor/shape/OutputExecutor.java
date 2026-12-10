@@ -1,5 +1,6 @@
 package org.spiderflow.core.executor.shape;
 
+import com.alibaba.druid.pool.DruidDataSource;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
 import org.apache.commons.lang3.StringUtils;
@@ -16,6 +17,7 @@ import org.spiderflow.io.SpiderResponse;
 import org.spiderflow.listener.SpiderListener;
 import org.spiderflow.model.SpiderNode;
 import org.spiderflow.model.SpiderOutput;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -43,6 +45,10 @@ public class OutputExecutor implements ShapeExecutor, SpiderListener {
 	public static final String OUTPUT_CSV = "output-csv";
 
 	public static final String TABLE_NAME = "tableName";
+
+	public static final String DATABASE_WRITE_MODE = "databaseWriteMode";
+
+	public static final String DATABASE_UPDATE_COLUMNS = "databaseUpdateColumns";
 
 	public static final String CSV_NAME = "csvName";
 
@@ -95,7 +101,7 @@ public class OutputExecutor implements ShapeExecutor, SpiderListener {
 			} else if (StringUtils.isBlank(tableName)) {
 				logger.warn("表名为空！");
 			} else {
-				outputDB(dsId, tableName, outputData);
+				outputDB(node, dsId, tableName, outputData);
 			}
 		}
 		if (csvFlag) {
@@ -134,30 +140,63 @@ public class OutputExecutor implements ShapeExecutor, SpiderListener {
 		}
 	}
 
-	private void outputDB(String databaseId, String tableName, Map<String, Object> data) {
+	private void outputDB(SpiderNode node, String databaseId, String tableName, Map<String, Object> data) {
 		if (data == null || data.isEmpty()) {
 			return;
 		}
-		JdbcTemplate template = new JdbcTemplate(DataSourceUtils.getDataSource(databaseId));
-		Set<String> keySet = data.keySet();
-		Object[] params = new Object[data.size()];
+		DruidDataSource dataSource = (DruidDataSource) DataSourceUtils.getDataSource(databaseId);
+		JdbcTemplate template = new JdbcTemplate(dataSource);
+		String mode = node.getStringJsonValue(DATABASE_WRITE_MODE, "insert");
+		List<Object> params = new ArrayList<>(data.size());
 		SQL sql = new SQL();
 		//设置表名
 		sql.INSERT_INTO(tableName);
-		int index = 0;
-		//设置字段名
-		for (String key : keySet) {
-			sql.VALUES(key, "?");
-			params[index] = data.get(key);
-			index++;
+		data.forEach((column, value) -> {
+			sql.VALUES(column, "?");
+			params.add(value);
+		});
+		String statement = sql.toString();
+		if("update".equals(mode)){
+			statement += duplicateKeyUpdate(node, dataSource, data, params);
 		}
 		try {
-			//执行sql
-			template.update(sql.toString(), params);
+			template.update(statement, params.toArray());
 		} catch (Exception e) {
+			if("skip".equals(mode) && e instanceof DuplicateKeyException){
+				logger.debug("目标表{}存在重复键，跳过插入", tableName);
+				return;
+			}
 			logger.error("执行sql出错,异常信息:{}", e.getMessage(), e);
 			ExceptionUtils.wrapAndThrow(e);
 		}
+	}
+
+	private String duplicateKeyUpdate(SpiderNode node, DruidDataSource dataSource, Map<String, Object> data,
+			List<Object> params) {
+		String driver = dataSource.getDriverClassName();
+		if(!"com.mysql.cj.jdbc.Driver".equals(driver) && !"org.mariadb.jdbc.Driver".equals(driver)){
+			throw new IllegalArgumentException("冲突时更新模式适用于 MySQL 或 MariaDB 数据源");
+		}
+		String[] columns = StringUtils.split(node.getStringJsonValue(DATABASE_UPDATE_COLUMNS), ",");
+		if(columns == null || columns.length == 0){
+			throw new IllegalArgumentException("请输入冲突时更新的列名");
+		}
+		Set<String> assignments = new LinkedHashSet<>();
+		for (String configuredColumn : columns) {
+			String column = configuredColumn.trim();
+			if(!column.matches("[\\p{L}_][\\p{L}\\p{N}_$]*")){
+				throw new IllegalArgumentException("无效的更新列名：" + column);
+			}
+			if(data.containsKey(column) && assignments.add("`" + column + "` = ?")){
+				params.add(data.get(column));
+			}
+		}
+		if(assignments.isEmpty()){
+			// 本次没有需要覆盖的值，冲突时保留原记录
+			String column = columns[0].trim();
+			assignments.add("`" + column + "` = `" + column + "`");
+		}
+		return " ON DUPLICATE KEY UPDATE " + String.join(", ", assignments);
 	}
 
 	private void outputCSV(SpiderNode node, SpiderContext context, String csvName, Map<String, Object> data) {

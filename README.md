@@ -62,8 +62,8 @@
 发布方在项目根目录执行以下命令，将示例镜像地址替换为实际仓库地址和版本标签。Dockerfile 使用 Maven 和 Temurin 25 构建应用，运行镜像使用 Temurin 25 JRE。推送前请使用有写入权限的账号登录镜像仓库。
 
 ```bash
-docker build -t registry.example.com/your-namespace/spider-flow:0.6.0 .
-docker push registry.example.com/your-namespace/spider-flow:0.6.0
+docker build -t registry.example.com/your-namespace/spider-flow:0.6.1 .
+docker push registry.example.com/your-namespace/spider-flow:0.6.1
 ```
 
 ### 启动服务

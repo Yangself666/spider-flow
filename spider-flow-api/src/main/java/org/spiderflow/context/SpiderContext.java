@@ -111,6 +111,10 @@ public class SpiderContext extends HashMap<String, Object>{
 		return cookieContext;
 	}
 
+	public boolean isDebug(){
+		return false;
+	}
+
 	public void pause(String nodeId,String event,String key,Object value){}
 
 	public void resume(){}

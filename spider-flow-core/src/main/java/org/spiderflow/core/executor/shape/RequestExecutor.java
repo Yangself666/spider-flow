@@ -78,6 +78,10 @@ public class RequestExecutor implements ShapeExecutor,Grammerable, SpiderListene
 
 	public static final String RETRY_INTERVAL = "retryInterval";
 
+	public static final String RETRY_CONDITION = "retry-condition";
+
+	public static final String DEBUG_RESPONSE_BODY = "debug-response-body";
+
 	public static final String RESPONSE_CHARSET = "response-charset";
 	
 	public static final String FOLLOW_REDIRECT = "follow-redirect";
@@ -116,6 +120,45 @@ public class RequestExecutor implements ShapeExecutor,Grammerable, SpiderListene
 
 	@Override
 	public void execute(SpiderNode node, SpiderContext context, Map<String,Object> variables) {
+		Map<String, Object> result = new LinkedHashMap<>();
+		result.put("type", "error");
+		result.put("statusCode", null);
+		result.put("url", null);
+		result.put("attempts", 0);
+		result.put("elapsedMs", 0L);
+		result.put("error", null);
+		long started = System.nanoTime();
+		try {
+			HttpResponse response = executeRequest(node, context, variables, result, started);
+			variables.put("resp", response);
+		} catch (RuntimeException e) {
+			variables.put("resp", null);
+			result.put("type", "error");
+			result.put("statusCode", null);
+			if(result.get("error") == null){
+				result.put("error", e.toString());
+			}
+			throw e;
+		} finally {
+			result.put("elapsedMs", (System.nanoTime() - started) / 1_000_000);
+			variables.put("requestResult", result);
+			context.pause(node.getNodeId(), "request-result", "requestResult", result);
+			if(context.isDebug() && context.isRunning() && "1".equals(node.getStringJsonValue(DEBUG_RESPONSE_BODY))
+					&& variables.get("resp") instanceof HttpResponse){
+				HttpResponse response = (HttpResponse) variables.get("resp");
+				String body;
+				try {
+					body = response.getHtml();
+				} catch (RuntimeException e) {
+					body = "读取响应正文失败：" + e.getMessage();
+				}
+				context.pause(node.getNodeId(), "request-result", "responseBody", body);
+			}
+		}
+	}
+
+	private HttpResponse executeRequest(SpiderNode node, SpiderContext context, Map<String,Object> variables,
+			Map<String, Object> result, long started) {
 		CookieContext cookieContext = context.getCookieContext();
 		String sleepCondition = node.getStringJsonValue(SLEEP);
 		if(StringUtils.isNotBlank(sleepCondition)){
@@ -143,11 +186,12 @@ public class RequestExecutor implements ShapeExecutor,Grammerable, SpiderListene
 		}
 		BloomFilter<String> bloomFilter = null;
 		//重试次数
-		int retryCount = NumberUtils.toInt(node.getStringJsonValue(RETRY_COUNT), 0) + 1;
+		int retryCount = Math.max(0, NumberUtils.toInt(node.getStringJsonValue(RETRY_COUNT), 0));
 		//重试间隔时间，单位毫秒
 		int retryInterval = NumberUtils.toInt(node.getStringJsonValue(RETRY_INTERVAL), 0);
-        boolean successed = false;
-		for (int i = 0; i < retryCount && !successed; i++) {
+		String retryCondition = node.getStringJsonValue(RETRY_CONDITION);
+		for (int i = 0; ; i++) {
+			result.put("error", null);
 			HttpRequest request = HttpRequest.create();
 			//设置请求url
 			String url = null;
@@ -157,12 +201,15 @@ public class RequestExecutor implements ShapeExecutor,Grammerable, SpiderListene
 				logger.error("设置请求url出错，异常信息", e);
 				ExceptionUtils.wrapAndThrow(e);
 			}
+			result.put("url", url);
 			if("1".equalsIgnoreCase(node.getStringJsonValue(REPEAT_ENABLE,"0"))){
 				bloomFilter = createBloomFilter(context);
 				synchronized (bloomFilter){
 					if(bloomFilter.mightContain(MD5FunctionExecutor.string(url))){
 						logger.info("过滤重复URL:{}",url);
-						return;
+						result.put("type", "skipped");
+						result.put("statusCode", null);
+						return null;
 					}
 				}
 			}
@@ -255,68 +302,91 @@ public class RequestExecutor implements ShapeExecutor,Grammerable, SpiderListene
 					logger.error("设置代理出错，异常信息:{}",e);
 				}
 			}
-			Throwable exception = null;
+			HttpResponse response = null;
+			IOException exception = null;
+			result.put("attempts", i + 1L);
 			try {
-				HttpResponse response = request.execute();
-                successed = response.getStatusCode() == 200;
-                if(successed){
-                	if(bloomFilter != null){
-                		synchronized (bloomFilter){
-							bloomFilter.put(MD5FunctionExecutor.string(url));
+				response = request.execute();
+			} catch (IOException e) {
+				exception = e;
+			} finally {
+				if(streams != null){
+					for (InputStream stream : streams) {
+						try {
+							stream.close();
+						} catch (IOException ignored) {
 						}
 					}
-                    String charset = node.getStringJsonValue(RESPONSE_CHARSET);
-                    if(StringUtils.isNotBlank(charset)){
-                        response.setCharset(charset);
-                        logger.debug("设置response charset:{}",charset);
-                    }
-                    //cookie存入cookieContext
-                    cookieContext.putAll(response.getCookies());
-                    //结果存入变量
-                    variables.put("resp", response);
-                }
-			} catch (IOException e) {
-				successed = false;
-                exception = e;
-			} finally{
-                if(streams != null){
-                    for (InputStream is : streams) {
-                        try {
-                            is.close();
-                        } catch (Exception e) {
-                        }
-                    }
-                }
-                if(!successed){
-                    if(i + 1 < retryCount){
-                        if(retryInterval > 0){
-                            try {
-                                Thread.sleep(retryInterval);
-                            } catch (InterruptedException ignored) {
-                            }
-                        }
-                        logger.info("第{}次重试:{}",i + 1,url);
-                    }else{
-                        //记录访问失败的日志
-						if(context.getFlowId() != null){ //测试环境
-							//TODO 需增加记录请求参数
-							File file = SpiderLogFiles.requestErrorLog(workspcace, context.getFlowId());
-							try {
-								File directory = file.getParentFile();
-								if(!directory.exists()){
-									directory.mkdirs();
-								}
-								FileUtils.write(file,url + "\r\n","UTF-8",true);
-							} catch (IOException ignored) {
-							}
-						}
-                        logger.error("请求{}出错,异常信息:{}",url,exception);
-                    }
-                }
+				}
+			}
+
+			result.put("type", response == null ? "error" : "http");
+			result.put("statusCode", response == null ? null : response.getStatusCode());
+			result.put("url", response == null ? url : response.getUrl());
+			result.put("error", exception == null ? null : exception.toString());
+			result.put("elapsedMs", (System.nanoTime() - started) / 1_000_000);
+			boolean success = response != null && response.getStatusCode() == 200;
+			if(response != null){
+				String charset = node.getStringJsonValue(RESPONSE_CHARSET);
+				if(StringUtils.isNotBlank(charset)){
+					response.setCharset(charset);
+				}
+			}
+			if(!success && i < retryCount && shouldRetry(retryCondition, variables, result, response)){
+				if(retryInterval > 0){
+					try {
+						Thread.sleep(retryInterval);
+					} catch (InterruptedException e) {
+						Thread.currentThread().interrupt();
+						throw new IllegalStateException("等待重试时被中断", e);
+					}
+				}
+				logger.info("第{}次重试:{}", i + 1, url);
+				continue;
+			}
+
+			if(success){
+				if(bloomFilter != null){
+					synchronized (bloomFilter){
+						bloomFilter.put(MD5FunctionExecutor.string(url));
+					}
+				}
+				cookieContext.putAll(response.getCookies());
+			}else{
+				logRequestFailure(context, url);
+				if(exception != null){
+					logger.error("请求{}出错", url, exception);
+					throw new UncheckedIOException(exception);
+				}
+				logger.warn("请求{}返回HTTP状态码:{}", url, result.get("statusCode"));
+			}
+			return response;
+		}
+	}
+
+	private boolean shouldRetry(String condition, Map<String, Object> variables,
+			Map<String, Object> result, HttpResponse response) {
+		if(StringUtils.isBlank(condition)){
+			return true;
+		}
+		// 重试条件读取当前尝试的结果，下游读取最终结果
+		Map<String, Object> retryVariables = new HashMap<>(variables);
+		retryVariables.put("requestResult", new LinkedHashMap<>(result));
+		retryVariables.put("resp", response);
+		Object retry = ExpressionUtils.execute(condition, retryVariables);
+		return Boolean.TRUE.equals(retry) || "true".equals(retry);
+	}
+
+	private void logRequestFailure(SpiderContext context, String url) {
+		if(context.getFlowId() != null){
+			File file = SpiderLogFiles.requestErrorLog(workspcace, context.getFlowId());
+			try {
+				FileUtils.write(file, url + "\r\n", true);
+			} catch (IOException ignored) {
 			}
 		}
 	}
-	
+
 	private List<InputStream> setRequestFormParameter(SpiderNode node, HttpRequest request,List<Map<String, String>> parameters,SpiderContext context,Map<String,Object> variables){
 		List<InputStream> streams = new ArrayList<>();
 		if(parameters != null){

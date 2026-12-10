@@ -14,7 +14,7 @@ RUN mvn -B -ntp package
 
 FROM eclipse-temurin:25-jre-noble
 LABEL org.opencontainers.image.title="SpiderFlow" \
-      org.opencontainers.image.version="0.6.0"
+      org.opencontainers.image.version="0.6.1"
 WORKDIR /opt/spider-flow
 
 RUN apt-get update \

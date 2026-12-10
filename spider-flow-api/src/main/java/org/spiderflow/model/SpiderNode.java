@@ -2,6 +2,7 @@ package org.spiderflow.model;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.text.StringEscapeUtils;
@@ -43,6 +44,8 @@ public class SpiderNode {
 	 * 异常流转
 	 */
 	private Map<String,String> exception = new HashMap<>();
+
+	private final Set<String> afterPagination = new HashSet<>();
 
 	/**
 	 * 传递变量
@@ -145,6 +148,14 @@ public class SpiderNode {
 		this.exception.put(fromNodeId,value);
 	}
 
+	public void setAfterPagination(String fromNodeId) {
+		afterPagination.add(fromNodeId);
+	}
+
+	public boolean isAfterPagination(String fromNodeId) {
+		return afterPagination.contains(fromNodeId);
+	}
+
 	public List<SpiderNode> getNextNodes() {
 		return nextNodes;
 	}
@@ -195,6 +206,25 @@ public class SpiderNode {
 			return true;
 		}
 		return false;
+	}
+
+	public boolean isDone(Predicate<SpiderNode> pending) {
+		return isDone(pending, Collections.newSetFromMap(new IdentityHashMap<>()));
+	}
+
+	private boolean isDone(Predicate<SpiderNode> pending, Set<SpiderNode> visited) {
+		if(!visited.add(this)){
+			return true;
+		}
+		if(pending.test(this)){
+			return false;
+		}
+		for(SpiderNode previous : prevNodes){
+			if(!previous.isDone(pending, visited)){
+				return false;
+			}
+		}
+		return true;
 	}
 
 	@Override

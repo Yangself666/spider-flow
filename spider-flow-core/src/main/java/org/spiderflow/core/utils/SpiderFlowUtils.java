@@ -67,6 +67,9 @@ public class SpiderFlowUtils {
 				//设置流转特性
 				targetNode.setExceptionFlow(sourceNode.getNodeId(),edgeNode.getStringJsonValue("exception-flow"));
 				targetNode.setTransmitVariable(sourceNode.getNodeId(),edgeNode.getStringJsonValue("transmit-variable"));
+				if("after".equals(edgeNode.getStringJsonValue("pagination-phase"))){
+					targetNode.setAfterPagination(sourceNode.getNodeId());
+				}
 				sourceNode.addNextNode(targetNode);
 			}
 		}

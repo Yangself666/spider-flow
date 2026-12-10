@@ -1,0 +1,34 @@
+<div class="layui-tab layui-tab-fixed layui-tab-brief">
+	<ul class="layui-tab-title"><li class="layui-this">配置</li></ul>
+	<div class="layui-tab-content">
+		<div class="layui-tab-item layui-show">
+			<form class="layui-form editor-form-node">
+				<div class="layui-form-item">
+					<label class="layui-form-label">节点名称</label>
+					<div class="layui-input-block">
+						<input type="text" name="value" class="layui-input" value="{{=d.value}}">
+					</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">起始页码</label>
+					<div class="layui-input-block">
+						<input type="number" name="pageStart" min="0" class="layui-input" value="{{=d.data.object.pageStart || '1'}}">
+					</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">每页条数</label>
+					<div class="layui-input-block">
+						<input type="number" name="pageSize" min="1" class="layui-input" value="{{=d.data.object.pageSize || '10'}}">
+					</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">最多处理页数</label>
+					<div class="layui-input-block">
+						<input type="number" name="maxPages" min="0" class="layui-input" value="{{=d.data.object.maxPages || '0'}}">
+						<div class="layui-form-mid layui-word-aux">0 表示按分页判定处理至末页。页内可使用 <code>pageNumber</code> 和 <code>pageSize</code>。</div>
+					</div>
+				</div>
+			</form>
+		</div>
+	</div>
+</div>

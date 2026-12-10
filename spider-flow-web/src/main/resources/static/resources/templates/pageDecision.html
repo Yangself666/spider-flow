@@ -1,0 +1,33 @@
+<div class="layui-tab layui-tab-fixed layui-tab-brief">
+	<ul class="layui-tab-title"><li class="layui-this">配置</li></ul>
+	<div class="layui-tab-content">
+		<div class="layui-tab-item layui-show">
+			<form class="layui-form editor-form-node">
+				<div class="layui-form-item">
+					<label class="layui-form-label">节点名称</label>
+					<div class="layui-input-block">
+						<input type="text" name="value" class="layui-input" value="{{=d.value}}">
+					</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">判定方式</label>
+					<div class="layui-input-block">
+						<select name="pageDecisionMode">
+							<option value="next">判断是否继续翻页</option>
+							<option value="fail" {{d.data.object.pageDecisionMode == 'fail' ? 'selected' : ''}}>标记当前页失败</option>
+						</select>
+					</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">继续翻页条件</label>
+					<div class="layui-input-block" codemirror="hasNextPage" data-value="{{=d.data.object.hasNextPage}}" placeholder="填写返回 true 或 false 的表达式"></div>
+					<div class="layui-form-mid layui-word-aux layui-input-block">每页执行一次。返回 true 时，等该页所有分支结束后请求下一页。</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">失败原因</label>
+					<div class="layui-input-block" codemirror="pageFailureReason" data-value="{{=d.data.object.pageFailureReason}}" placeholder="标记当前页失败时使用"></div>
+				</div>
+			</form>
+		</div>
+	</div>
+</div>

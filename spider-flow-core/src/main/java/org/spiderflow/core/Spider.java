@@ -58,6 +58,8 @@ public class Spider {
 
 	public static SpiderFlowThreadPoolExecutor executorInstance;
 
+	private static final ThreadLocal<PageExecution> PAGE_EXECUTION = new ThreadLocal<>();
+
 	private static final String ATOMIC_DEAD_CYCLE = "__atomic_dead_cycle";
 
 	private static Logger logger = LoggerFactory.getLogger(Spider.class);
@@ -184,12 +186,84 @@ public class Spider {
 	}
 
 	/**
+	 * 在当前工作线程执行一页，页内任务使用独立队列
+	 */
+	public Boolean executePage(SpiderNode node, SpiderContext context, Map<String, Object> variables) {
+		PageExecution previous = PAGE_EXECUTION.get();
+		PageExecution page = new PageExecution(node);
+		PAGE_EXECUTION.set(page);
+		try {
+			executeNextNodes(node, context, variables);
+			page.started = true;
+			IllegalStateException pageFailure = null;
+			while(context.isRunning() && !page.tasks.isEmpty()){
+				SpiderTask task = page.tasks.removeFirst();
+				task.runnable.run();
+				page.pending.compute(task.node, (key, count) -> count == 1 ? null : count - 1);
+				if(task.variables.get("ex") instanceof Throwable failure){
+					if(pageFailure == null){
+						pageFailure = new IllegalStateException("处理节点「" + task.node.getNodeName() + "」失败", failure);
+					}
+					continue;
+				}
+				if(context.isRunning() && task.executor.allowExecuteNext(task.node, context, task.variables)){
+					executeNextNodes(task.node, context, task.variables);
+				}
+			}
+			if(!context.isRunning()){
+				return null;
+			}
+			if(pageFailure != null){
+				throw pageFailure;
+			}
+			if(page.hasNext == null){
+				throw new IllegalStateException("当前页未执行分页判定节点");
+			}
+			return page.hasNext;
+		} finally {
+			if(previous == null){
+				PAGE_EXECUTION.remove();
+			}else{
+				PAGE_EXECUTION.set(previous);
+			}
+		}
+	}
+
+	public static void setPageDecision(boolean hasNext) {
+		PageExecution page = PAGE_EXECUTION.get();
+		if(page == null){
+			throw new IllegalStateException("分页判定节点需要在分页采集的页内分支执行");
+		}
+		if(page.hasNext != null){
+			throw new IllegalStateException("每页只能执行一次分页判定");
+		}
+		page.hasNext = hasNext;
+	}
+
+	public static Map<String, Map<String, Object>> pageJoinCache() {
+		PageExecution page = PAGE_EXECUTION.get();
+		return page == null ? null : page.joinCache;
+	}
+
+	public static boolean isNodeDone(SpiderNode node) {
+		PageExecution page = PAGE_EXECUTION.get();
+		return page == null ? node.isDone() : node.isDone(page.pending::containsKey);
+	}
+
+	/**
 	 * 执行下一级节点
 	 */
 	private void executeNextNodes(SpiderNode node, SpiderContext context, Map<String, Object> variables) {
 		List<SpiderNode> nextNodes = node.getNextNodes();
 		if (nextNodes != null) {
 			for (SpiderNode nextNode : nextNodes) {
+				if("pagination".equals(node.getStringJsonValue("shape"))){
+					PageExecution page = PAGE_EXECUTION.get();
+					boolean pageEntry = page != null && page.entry == node && !page.started;
+					if(pageEntry == nextNode.isAfterPagination(node.getNodeId())){
+						continue;
+					}
+				}
 				executeNode(node, nextNode, context, variables);
 			}
 		}
@@ -199,6 +273,10 @@ public class Spider {
 	 * 执行节点
 	 */
 	public void executeNode(SpiderNode fromNode, SpiderNode node, SpiderContext context, Map<String, Object> variables) {
+		PageExecution page = PAGE_EXECUTION.get();
+		if(page != null && page.started && page.entry == node){
+			throw new IllegalStateException("页内分支不能回连到当前分页节点");
+		}
 		String shape = node.getStringJsonValue("shape");
 		if (StringUtils.isBlank(shape)) {
 			executeNextNodes(node, context, variables);
@@ -213,6 +291,9 @@ public class Spider {
 		ShapeExecutor executor = ExecutorsUtils.get(shape);
 		if (executor == null) {
 			logger.error("执行失败,找不到对应的执行器:{}", shape);
+			if(page != null){
+				throw new IllegalStateException("找不到节点执行器：" + shape);
+			}
 			context.setRunning(false);
 		}
 		int loopCount = 1;	//循环次数默认为1,如果节点有循环属性且填了循环次数/集合,则取出循环次数
@@ -247,6 +328,9 @@ public class Spider {
 				}
 				logger.info("获取循环次数{}={}", loopCountStr, loopCount);
 			} catch (Throwable t) {
+				if(page != null){
+					throw new IllegalStateException("获取页内循环次数失败", t);
+				}
 				loopCount = 0;
 				logger.error("获取循环次数失败,异常信息：{}", t);
 			}
@@ -257,8 +341,12 @@ public class Spider {
 			String loopItem = node.getStringJsonValue(LoopExecutor.LOOP_ITEM,"item");
 			List<SpiderTask> tasks = new ArrayList<>();
 			for (int i = loopStart; i < loopEnd; i++) {
-				node.increment();	//节点执行次数+1(后续Join节点使用)
 				if (context.isRunning()) {
+					if(page == null){
+						node.increment();
+					}else{
+						page.pending.merge(node, 1, Integer::sum);
+					}
 					Map<String, Object> nVariables = new HashMap<>();
 					// 判断是否需要传递变量
 					if(fromNode == null || node.isTransmitVariable(fromNode.getNodeId())){
@@ -293,6 +381,10 @@ public class Spider {
 					}), node, nVariables, executor));
 				}
 			}
+			if(page != null){
+				page.tasks.addAll(tasks);
+				return;
+			}
 			LinkedBlockingQueue<Future<?>> futureQueue = context.getFutureQueue();
 			for (SpiderTask task : tasks) {
 				if(executor.isThread()){	//判断节点是否是异步运行
@@ -325,6 +417,9 @@ public class Spider {
 				try {
 					result = ExpressionUtils.execute(condition, variables);
 				} catch (Exception e) {
+					if(PAGE_EXECUTION.get() != null){
+						throw new IllegalStateException("判断页内连线条件失败：" + condition, e);
+					}
 					logger.error("判断{}出错,异常信息：{}", condition, e);
 				}
 				if (result != null) {
@@ -336,6 +431,19 @@ public class Spider {
 			}
 		}
 		return true;
+	}
+
+	private static class PageExecution {
+		final SpiderNode entry;
+		final Deque<SpiderTask> tasks = new ArrayDeque<>();
+		final Map<SpiderNode, Integer> pending = new IdentityHashMap<>();
+		final Map<String, Map<String, Object>> joinCache = new HashMap<>();
+		boolean started;
+		Boolean hasNext;
+
+		PageExecution(SpiderNode entry) {
+			this.entry = entry;
+		}
 	}
 
 	class SpiderTask{

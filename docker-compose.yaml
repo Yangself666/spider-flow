@@ -3,7 +3,7 @@ services:
   # SpiderFlow Web 应用
   spider-flow:
     # 替换为已发布的 SpiderFlow 镜像地址和版本标签
-    image: registry.example.com/your-namespace/spider-flow:0.6.0
+    image: registry.example.com/your-namespace/spider-flow:0.6.1
     # 异常退出或 Docker 重启时恢复服务，手动停止除外
     restart: unless-stopped
     # 按需指定 Java 进程的运行用户，填写对工作目录有写入权限的 UID 和 GID

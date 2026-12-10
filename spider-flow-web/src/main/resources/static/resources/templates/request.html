@@ -102,6 +102,19 @@
 					</div>
 				</div>
 			</div>
+			<div class="layui-form-item">
+				<label class="layui-form-label">重试条件</label>
+				<div class="layui-input-block" codemirror="retry-condition" data-value="{{=d.data.object['retry-condition']}}" placeholder="留空时对非 200 响应和连接异常重试"></div>
+				<div class="layui-form-mid layui-word-aux layui-input-block">例如 ${requestResult.statusCode == 429 || requestResult.type == 'error'}</div>
+			</div>
+			<div class="layui-form-item">
+				<label class="layui-form-label">请求调试</label>
+				<div class="layui-input-block">
+					<span data-request-debug="requestResult">请求结果</span>
+					<input type="checkbox" title="查看响应正文" value="debug-response-body" lay-skin="primary" {{d.data.object['debug-response-body'] == '1' ? 'checked' : ''}}/>
+					<span data-request-debug="responseBody">响应正文</span>
+				</div>
+			</div>
 			<div class="layui-row">
 				<div class="layui-col-md4">
 					<div class="layui-form-item">

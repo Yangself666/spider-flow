@@ -26,6 +26,7 @@ public class SpiderWebSocketContext extends SpiderContext {
         this.session = session;
     }
 
+    @Override
     public boolean isDebug() {
         return debug;
     }

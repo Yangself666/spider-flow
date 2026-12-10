@@ -638,6 +638,16 @@ $(function(){
 			title : '执行函数',
 			desc : '单独执行函数方法，结果不保存为变量'
 		},{
+			name : 'pagination',
+			image : 'docs/images/course/shape-loop.png',
+			title : '分页采集',
+			desc : '每页处理结束后再请求下一页'
+		},{
+			name : 'pageDecision',
+			image : 'docs/images/course/shape-forkjoin.png',
+			title : '分页判定',
+			desc : '根据列表响应决定是否继续翻页'
+		},{
 			name : 'process',
 			image : 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAACMklEQVRYR+2WwXHTQBSGv+fMkNwIB7BvMRVgV0DoIFRAUoGlCpJUsKICnApCB4QKcCrAvslwwEebGfyYp2g1QgmytBmPOaCjtLv/t+/9+neFHT+yY31aAxw6PdwXzgVOgH5lA1OEcTqSy6Ybaw3QdZqIMKoTUOX9PJaoCUQIwEKEp7+U4fdYJmWR504He8IXYJpG8tK+9RJVP0ZhIkKSjuTKv9sOgDJLY8naUwYog6yUN4tYFq0Bek4vEM5ry6tcprFclMeYd57AcQcShCOrxjySYWsAWzTzgZlQOPoDRJkB46p4FeQAJtlc5SwIoIm56sa8cHrSEa4zTzx2sZD51o4D4YfN3QlAz2kf4evOAIoWKLetKxCShD2np2ksY9txXn7Lin6QCdsmoYkjfFgqz/Y7vBYlMXFVbuexDB6sQNdphPBOYOBNlkaSje06bZyEXrxqVBNfwfG9IMrL+6ksHASQJ2EVwIQFEt+OeybsOrWsfoUyW0P0E26MsryDtknoIXwFq9UoWmBlF8GZ+BIGVeHyxLZJWDZhHUC2+7Xy9lssH0MCJmROUQF/aplb63YfIlI3598B8AbcWQsKE8J0qQx9G3pO7Xg99WUMScJGLchD5u43hKkK0WrN5/zUGqeRnBV3gW3dCbPdwU0OUQXPINokYRPDPhjF9t8qWC5YNe4e5cpa0QigdCfcBLHxNMx+z1zcFmubhI8HqJiw8EHgnfCvSbiJdFvfN7ZgW8J+3f8AvwFIqFFyobd5IgAAAABJRU5ErkJggg==',
 			title : '子流程',
@@ -1068,6 +1078,10 @@ function runSpider(debug){
 							var type = message.event;
 							editor.selectCell(editor.graph.model.cells[message.nodeId]);
 							var selector;
+							if(type == 'request-result'){
+								$('.properties-container .layui-tab-title li:first').click();
+								selector = '.properties-container [data-request-debug="' + message.key + '"]';
+							}
 							if(type == 'request-parameter'){
 								$('.layui-tab-title li:eq(1)').click();
 							}

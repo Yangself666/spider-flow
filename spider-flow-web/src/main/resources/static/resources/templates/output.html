@@ -79,6 +79,28 @@
 					</div>
 				</div>
 			</div>
+			<div class="layui-row layui-col-space20 databaseDiv" {{d.data.object['output-database'] == '1' ? '' : 'style="display: none;"'}}>
+				<div class="layui-col-md5">
+					<div class="layui-form-item">
+						<label class="layui-form-label">写入模式</label>
+						<div class="layui-input-block">
+							<select name="databaseWriteMode">
+								<option value="insert">新增</option>
+								<option value="skip" {{d.data.object.databaseWriteMode == 'skip' ? 'selected' : ''}}>唯一键冲突时跳过</option>
+								<option value="update" {{d.data.object.databaseWriteMode == 'update' ? 'selected' : ''}}>唯一键冲突时更新（MySQL / MariaDB）</option>
+							</select>
+						</div>
+					</div>
+				</div>
+				<div class="layui-col-md7">
+					<div class="layui-form-item">
+						<label class="layui-form-label">更新列</label>
+						<div class="layui-input-block">
+							<input type="text" name="databaseUpdateColumns" placeholder="更新模式使用，多个列名以逗号分隔" autocomplete="off" class="layui-input input-default" value="{{=d.data.object.databaseUpdateColumns}}">
+						</div>
+					</div>
+				</div>
+			</div>
 			<table class="layui-table" id="spider-output" data-cell="{{=d.cell.id}}" data-keys="output-name,output-value"></table>
     		<hr>
     		<div class="layui-form-item">
