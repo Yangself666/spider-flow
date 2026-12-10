@@ -57,31 +57,28 @@
 
 ## Docker 部署
 
-### 构建镜像
+### 构建并发布镜像
 
-在项目根目录执行以下任一命令。Dockerfile 使用 Maven 和 Temurin 25 构建应用，运行镜像使用 Temurin 25 JRE。本地执行 Maven 构建时，请使用 JDK 25。
-
-使用 Docker 直接构建。
+发布方在项目根目录执行以下命令，将示例镜像地址替换为实际仓库地址和版本标签。Dockerfile 使用 Maven 和 Temurin 25 构建应用，运行镜像使用 Temurin 25 JRE。推送前请使用有写入权限的账号登录镜像仓库。
 
 ```bash
-docker build -t spider-flow:0.6.0 .
+docker build -t registry.example.com/your-namespace/spider-flow:0.6.0 .
+docker push registry.example.com/your-namespace/spider-flow:0.6.0
 ```
-
-也可以用 Compose 构建同一个镜像。
-
-```bash
-docker compose build spider-flow
-```
-
-构建完成后可用 `docker image ls spider-flow` 查看镜像。
 
 ### 启动服务
 
-直接编辑 `docker-compose.yaml`。使用内置 MySQL 时，把 `MYSQL_PASSWORD` 和 `SPRING_DATASOURCE_PASSWORD` 改成同一个业务账号密码，再为 `MYSQL_ROOT_PASSWORD` 设置管理密码。
+部署机需要 Docker 和 Docker Compose。将以下文件放到部署目录，并保留相对路径。
+
+- `docker-compose.yaml`
+- `docker/mysql-init.sh`
+- `db/spiderflow.sql`
+
+直接编辑 `docker-compose.yaml`，将 `spider-flow.image` 设置为已发布的镜像地址和标签。使用内置 MySQL 时，把 `MYSQL_PASSWORD` 和 `SPRING_DATASOURCE_PASSWORD` 改成同一个业务账号密码，再为 `MYSQL_ROOT_PASSWORD` 设置管理密码。使用私有仓库时，先通过 `docker login` 登录对应仓库。
 
 ```bash
 mkdir -p ./data/spider ./data/mysql
-docker compose up -d --build
+docker compose up -d
 docker compose ps
 ```
 
@@ -99,10 +96,10 @@ Java 进程使用容器启动用户运行，默认继承基础镜像的用户。
 
 ### 升级已有部署
 
-在原部署目录更新 Dockerfile、Compose 配置和项目源码，沿用已部署的数据库连接、监听端口和绑定挂载。用以下命令重建并更新 SpiderFlow 应用容器。
+在原部署目录将 `spider-flow.image` 改为目标版本的镜像地址，沿用已部署的数据库连接、监听端口和绑定挂载。拉取镜像并更新 SpiderFlow 应用容器。
 
 ```bash
-docker compose build spider-flow
+docker compose pull spider-flow
 docker compose up -d --no-deps spider-flow
 docker compose ps spider-flow
 ```
@@ -121,7 +118,7 @@ docker compose ps spider-flow
 使用已有 MySQL 时，直接修改 `spider-flow.environment` 下的三项 `SPRING_DATASOURCE_*`，确认目标库已有 SpiderFlow 表结构，再单独启动应用。
 
 ```bash
-docker compose up -d --build --no-deps spider-flow
+docker compose up -d --no-deps spider-flow
 ```
 
 定时任务、线程数、时区、JVM 参数和 SMTP 属于可选项。按需在 `docker-compose.yaml` 取消对应行的注释并修改示例值，再重新执行启动命令应用配置。
