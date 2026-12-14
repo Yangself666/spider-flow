@@ -157,17 +157,155 @@ function serializeForm(){
 	});
 	cell.data.set('shape',shape);
 }
+function appendConfigRow(template, target, values){
+	var fragment = document.getElementById(template).content.cloneNode(true);
+	fragment.querySelectorAll('[name]').forEach(function(input){
+		if(values && values[input.name] !== undefined){
+			input.value = values[input.name];
+		}
+	});
+	document.getElementById(target).appendChild(fragment);
+}
+function loadExtractRules(cell){
+	var fields = Array.from(document.getElementById('extract-row').content.querySelectorAll('[name]'),function(field){
+		return field.name;
+	});
+	var data = cell.data.object;
+	// 兼容早期模板把默认表达式原样保存到流程的情况
+	if(data.source && data.source !== "{{=d.data.object.source || '${resp}'}}"){
+		$('.extract-panel input[name=source]').val(data.source);
+	}
+	var rows = data.extractMode == 'multi' ? getCellData(cell.id,fields) : [data];
+	rows.forEach(function(row){
+		if(data.extractMode != 'multi'){
+			row = $.extend({},row,{resultName: row.resultName || 'items'});
+		}
+		appendConfigRow('extract-row','extract-rules',row);
+	});
+}
+function addFailurePolicy(cell){
+	var options = {inherit:'使用全局配置',flow:'按连线处理',fail:'终止任务',pause:'暂停，等待人工处理',retryPause:'自动重试后暂停',skip:'跳过当前记录'};
+	var $select = $('<select name="failurePolicy" lay-filter="nodeOption">');
+	Object.keys(options).forEach(function(key){
+		$select.append(new Option(options[key],key));
+	});
+	$select.val(cell.data.get('failurePolicy') || 'inherit');
+	var $row = $('<div class="layui-form-item"><label class="layui-form-label">节点异常</label><div class="layui-input-block"></div></div>');
+	$row.find('.layui-input-block').append($select);
+	$('.properties-container form').first().append($row);
+}
+function refreshNodeOptions(){
+	var $panel = $('.properties-container');
+	$panel.find('[data-visible]').each(function(){
+		var $scope = $(this).closest('.extract-rule');
+		if(!$scope.length){ $scope = $panel; }
+		var visible = this.dataset.visible.split(' ').every(function(test){
+			var parts = test.split(':');
+			return parts[1].split(',').indexOf($scope.find('[name="' + parts[0] + '"]').val()) >= 0;
+		});
+		$(this).toggle(visible);
+	});
+	var examples = {css: '.list a', xpath: '//article/a', json: '$.data.items', regex: 'id=(\\d+)'};
+	$panel.find('.extract-rule').each(function(){
+		$(this).find('[name=rule]').attr('placeholder',examples[$(this).find('[name=method]').val()]);
+	});
+}
+function validateExtract(data){
+	if(data.extractMode != 'multi'){
+		return (data.rule || '').trim() ? '' : '请填写提取规则';
+	}
+	if(!data.rule || !data.rule.length){ return '请至少添加一条提取规则'; }
+	var names = new Set();
+	for(var i = 0; i < data.rule.length; i++){
+		var name = data.resultName[i].trim();
+		var prefix = '第 ' + (i + 1) + ' 条规则';
+		if(!name || !data.rule[i].trim()){ return prefix + '需要填写输出变量和提取规则'; }
+		if(names.has(name)){ return prefix + '的输出变量重复'; }
+		names.add(name);
+	}
+	return '';
+}
+function previewExtract(button){
+	var $panel = $(button).closest('.extract-panel');
+	var $row = $(button).closest('.extract-rule');
+	var $sample = $panel.find('.extract-sample').prop('open',true);
+	var $result = $sample.find('.extract-result');
+	var sample = $sample.find('textarea').val();
+	if(!sample.trim()){
+		$sample.find('textarea').focus();
+		$result.text('请先粘贴样例内容，再点击试跑');
+		return;
+	}
+	// 只提交选中的行，允许其他规则尚未填写完成
+	var config = {extractMode:'multi'};
+	($row.length ? $row : $panel).find('.array').each(function(){
+		(config[this.name] || (config[this.name] = [])).push(this.value);
+	});
+	var error = validateExtract(config);
+	if(error){ $result.text(error); return; }
+	$panel.find('.extract-preview').prop('disabled',true);
+	$result.text('正在试跑…');
+	$.ajax({
+		url: 'spider/extract/preview',
+		type: 'POST',
+		dataType: 'json',
+		data: {configuration: JSON.stringify(config), sample: sample},
+		success: function(response){
+			$result.text(response.code == 1 ? JSON.stringify(response.data,null,2) : response.message || '试跑失败');
+		},
+		error: function(){ $result.text('试跑请求失败，请检查服务连接和样例大小'); },
+		complete: function(){
+			$panel.find('.extract-preview').prop('disabled',false);
+			$result[0].scrollIntoView({block:'nearest'});
+		}
+	});
+}
+function populateBranchEdge(cell){
+	var routes = new Set((cell.source.data.get('route') || []).map(function(name){ return name.trim(); }));
+	var current = (cell.value || '').trim();
+	var $input = $('.properties-container input[name=value]');
+	var $select = $('<select name="value" lay-filter="nodeOption">').append(new Option('默认分支',''));
+	if(current && !routes.has(current)){
+		$select.append(new Option('未配置的分支 · ' + current,current));
+	}
+	routes.forEach(function(route){
+		if(route){ $select.append(new Option(route,route)); }
+	});
+	$input.closest('.layui-form-item').find('label').text('匹配分支');
+	$input.replaceWith($select.val(current));
+}
+function populatePageNodes(cell){
+	var $select = $('.properties-container select[name=checkNode]');
+	var selected = cell.data.get('checkNode');
+	var seen = new Set([cell]);
+	// 仅列出页内可到达的节点，过滤分页完成后的路径和嵌套执行范围
+	function visit(node){
+		(node.edges || []).forEach(function(edge){
+			var target = edge.target;
+			if(edge.source !== node || !target || seen.has(target)){ return; }
+			if(node.data.get('shape') == 'pagination'){
+				var after = edge.data && edge.data.get('pagination-phase') == 'after';
+				if((node === cell) == after){ return; }
+			}
+			seen.add(target);
+			$select.append(new Option(target.value + ' (#' + target.id + ')', target.id));
+			if(target.data.get('loopMode') != 'serial'){ visit(target); }
+		});
+	}
+	visit(cell);
+	if(selected){
+		$select.val(selected);
+		if(!$select.val()){
+			$select.append(new Option('请重新选择判定位置 (#' + selected + ')',selected,true,true));
+		}
+	}
+}
 function resizeSlideBar(){
-	var $dom = $(".sidebar-container");
-	var height = $dom.height();
-	var len = $dom.find("img").length;
-	var totalHeight = len * 46;
-	var w = Math.ceil(totalHeight / height);
-	$dom.width(w * 50);
-	$(".editor-container,.xml-container").css("left",w * 50 + "px");
+	$('.editor-container,.xml-container').css('left',$('.sidebar-container').outerWidth() + 'px');
 }
 
 function validXML(callback){
+	serializeForm();
 	var cell = editor.valid();
 	if(cell){
 		layui.layer.confirm("检测到有箭头未连接到节点上，是否处理？",{
@@ -236,6 +374,31 @@ $(function(){
 				cell : cell
 			},function(html){
 				$(".properties-container").attr('data-version',v).html(html).attr('data-cellid',cell.id);
+				if(template == 'extract'){
+					loadExtractRules(cell);
+				}else if(template == 'transform'){
+					var source = cell.data.get('source');
+					if(source && source !== "{{=d.data.object.source || '${rows}'}}"){
+						$('#transform-form [codemirror=source]').attr('data-value',source);
+					}
+					var fieldKeys = ['field-source', 'field-target', 'field-type', 'field-default', 'field-required'];
+					getCellData(cell.id, fieldKeys).forEach(function(row){
+						appendConfigRow('transform-field-row','transform-fields',row);
+					});
+				}else if(template == 'branch'){
+					var rules = getCellData(cell.id,['route','left','operator','right']);
+					(rules.length ? rules : [{}]).forEach(function(row){
+						appendConfigRow('branch-row','branch-rules',row);
+					});
+				}else if(template == 'pagination'){
+					populatePageNodes(cell);
+				}else if(template == 'edge' && cell.source && cell.source.data && cell.source.data.get('shape') == 'branch'){
+					populateBranchEdge(cell);
+				}
+				if(['request','output','executeSql','extract','transform','variable','function','branch'].indexOf(template) >= 0){
+					addFailurePolicy(cell);
+				}
+				refreshNodeOptions();
 				layui.form.render();
 				renderCodeMirror();
 				resizeSlideBar();
@@ -570,6 +733,10 @@ $(function(){
 			}
 		})
 		layui.form.on('select',serializeForm);
+		layui.form.on('select(nodeOption)',function(){
+			refreshNodeOptions();
+			serializeForm();
+		});
 		var id = getQueryString('id');
 		if(id != null){
 			$.ajax({
@@ -601,7 +768,7 @@ $(function(){
 			name : 'request',
 			image : 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAACbUlEQVRYR+2XTXLTQBCFX5sF7DALsHaYE+AbxD4ByQlITmDrBCQnGHMClBMkOUHMCRAnIOwU2JhdssCPamnkkmRJM5KTKqpgqryxpqe/7unpH0HHFRhOIXhPYCLARMUJxALEIM6TUFZdjhTfzS8NJ08EBsDUIbP6TYQ/Q4l9zvYCUKspuBBg6HMogbUQRz7ecAKo5QPBta/yHFAhNsTM5QknQLDkNwBjH8tr9twkC3nTJtsKEBgeQ/Cpp/JMjDhJQomazmgFGBleiuDdPgAkrm5DOewFECzJfZTnsslCGg1NPwSGYwqMCOJkLme54GMAvDI8HAjmG+Ljj1AuUwD754VVHCULORkaDp/ZRLOvF+6AeB3KuhRTWdI63rqmct8RBmgMnD5AJCZCLNO4JL7eA1OF2gKoxU+BlQje9lHgK1NUrjKl4OgMQcxsLVj6gFeV7wDYgDyF4IOPRXl0B4YrCA6cMsRZEsppcd/O8wgM/wP8Yx4YGWqiLOZ7rXxe1a9zEAI3yH5ZnSKuZJ902wNg56FImobLKVd7PveTAtAZgPgMYNszbrJesrz+hmeoHrh2JpUeHtgQR1oBXYno0QBAzKqNam2jMDJci+C5ywtdY+COeKEVsNUD+nFkqMVl/pAATa1ZrQfsEPLlIQHq7r+2GqYlOZsD0rGrbXW5Ah3f7olZ6xVUlWv9bqvzXgDEdwhe275hB6LcERUtt/18YBjpMFrnCSeA7fuKvWDVE1uAkqLKMJEeAGiVTC3JVxMAiV8CLIoDSV1DWooBLUqqpCpYVGjTtg4ZY03XJYBsTF8TiKrJJj8jhyAR3oaSNqh/AKendd/nwfiIAAAAAElFTkSuQmCC',
 			title : '开始抓取',
-			desc : '抓取静态HTML页面或者API接口，抓取结果存为resp变量中。<br/>支持方法参考命令提示。'
+			desc : '抓取静态HTML页面或者API接口，响应默认保存到 resp，结果摘要默认保存到 requestResult。<br/>支持方法参考命令提示。'
 		},{
 			name : 'variable',
 			image : 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACMAAAAgCAYAAACYTcH3AAACe0lEQVRYR+2WMW5TQRCGv0mEoMMUKK80J0joKJBITgCUVAkniLehjQ+A9GwugLlBboA5QZITYLpnaEwXkZhBs+xu1s8vkhMDMpItudh9szP//PPP7Aor9JMVwsLqgmmV2roD7W9OTpsYe1jqzgWMJk4m9e/FO30W986nnDXZ1P2bPzsT480ws9XTE4EdlNeVk0EesCj1AOE9MKw6smffzPk9oQQOGsAPz5WXOajcP4KB9+cUTrng6SyYUici3M8DxiDRkSpnYyc+o+TcHCpnAhOFlgjb4VwCbuuipxr2R0A7T0DhSR1MT4RDb6Q8qpzYIYpS2wif/bbixk56Ram7CB+D7QyTRanDkDlVR1KMDIz5/wAMfhp4aJvPGTBNQT0DpSaQ58oDo95KdBeslKOxk06eZW6Pslc5GdaYIfrJz811U8zK6jjuyOPgxFhpWzaVkxl9eN1sso2ya3+FHYFWCtIERvlUOdmt66wJTBSqL5UHcVWOlKUH2dcjVToxuCrfTW9+/Vug5mOemUXBhLJ4IavSD473Ub5UTpLosu7y9Z9CL7ZoUWoX4ehPgYkaGfnugFYUbuquUo9FeG7rXKQhmfRtaWZyIadBFoQb10WpA4T9vJu8fjY4ROlmmkmdlrrpJmUK7Zzas0m4Nj03hZO6CEP797MRkUSfgZlrBDt37d1kwTZgYIPMJmWcOXnwYNP1UxtsJtm/a7amKYWOQverk+OQoDF2MIUXTVfO6l6UTZT/y701M9exvWZmzcxNO3F1NbPV18OZt8hNU1vCXn/w9upJmD0tl/B566MqvKo/O+3umHuB3TrC4gdHesmb1dXM4on8Hcs1M//FBP4FX81QGwO29kEAAAAASUVORK5CYII=',
@@ -631,17 +798,37 @@ $(function(){
 			name : 'executeSql',
 			image : 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAD1ElEQVRYR7WXUXIaRxCGv4YqR2+WH2zxZukEUU5gdAKjExhfILAnMD7BohMYn8D4BEYnsHQCobfd5CHkDVIFnerZmc0sLAJjMlVUSbszPX93//13r7DnOk319JcGb0TpAOfRzyxMw0+F8WLF7SyR2T6mZdemVqrnCB+A7sZe5dE9E17X2BmhfMwSMXBb11YAzmPhg0DfnVYeFcYKkz8SGddZfJVqR6At0ClBCYP5ipttEakF4C//JnCpyt/AIE9kuCta8fuzVA34QITnCncL5aoOxAaAl6leNgS7/FSVrwvo7pvPdYDOERiJ8FZhtlKu/kzkLt5XAeA9f/CX3+SJFOH/yXWW6lCEnoFYKBexQyWAtbAf7fKAPQJRSUcJoNygfM0TsVI7+jpLdWzp8NUxKAoI8KX2YIRbwPmhOd+F2HNiasREubASDQBGCO9USdbZ3kq1TRPNfpfb9Qsc8CavWfIY17sRudnk+XzJ/bozrVQHTleUz1kiXTFUJ8JfVudZIqZwbjkjwhevePZoulSuA4tLQ36/wjDvS+IjOkF4g3KVJTKpAT41nZgrL8TEoyF8UaVCvFaqbpOVooEQ4Ver57wvv7moCN8sZVKIU8eH9X2WyKiV6i4ALuIr5VpaqZb/BIWLOHGfJ3LpvXKAsr7YGRdGM2Bn1p3YBSDstzSYMYfWDIdQBQ9RbrNE2h6A9YLzLJFBlEcX4vX9uwA4e0NVs28ASs/iXLkN1uWKPFYayrEAWErFI6kQ0IAEXbC/rQmJchMIdRQA3nEHIJCrhq0mFt2ysxXt9TgpKAFsSUElHakaiE+m5XlfXhwlAua4cl9LwjpFi8l6LACBhBtl6EUo9Wo1isUlLkMj6BJmTaHnUuWrZlcVVMqwTog8gO+BG14tv7syjHTApNuGFhMVF7X/OLK/EJVSDNOsLxdR+7wz9aukw+u3CZUrIWsq0QqTzwmMnRRXX8aaUpb+1mbkgMHQZNa3zfEc+qG5mPiY/juJLuR6YvPjEjoN6LrIrIGzAWejGfn82uT7UDex1BHy0GfxxFVpxx6E03cTnbwv14de8tS5iJxOT3xkiyN+WJj4kP5/I5lyv4B2SOXmUApuYon7+89GIxr3Niau+rHcCFWAGC+U94eOaD7nn+xDxWaHFbSfHMuDp5V0wAxhkPfk5kciYWxXoedH/ErYYztPfpqd2GdZ8V1oa2oRQZjkPbGy21he1N4CNkMU453ycQ7DH/o0iy276QisQgq1q64wJ5SzZPla+WznDv44Xb/J0vIM2o1CmEwJT4NSuq5mqYLpCsb/wGRf3vwLgODoY+vqQ1gAAAAASUVORK5CYII=',
 			title : '执行SQL',
-			desc : '执行sql，需配置数据源，sql执行结果存于变量rs中。<br/>语句类型为：select，返回:List&lt;Map&lt;String,Object&gt;&gt;<br/>语句类型为：selectOne，返回:Map&lt;String,Object&gt;<br/>语句类型为：selectInt，返回:Integer<br/>语句类型为：insert、update、delete，返回:int，批量操作返回int数组<br/>sql中变量必须用 # # 包裹，如：#${title}#'
+			desc : '执行sql，需配置数据源，SQL 结果默认保存到 rs。<br/>语句类型为：select，返回:List&lt;Map&lt;String,Object&gt;&gt;<br/>语句类型为：selectOne，返回:Map&lt;String,Object&gt;<br/>语句类型为：selectInt，返回:Integer<br/>语句类型为：insert、update、delete，返回:int，批量操作返回int数组<br/>sql中变量必须用 # # 包裹，如：#${title}#'
 		},{
 			name : 'function',
 			image : 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACkAAAAgCAYAAACPb1E+AAAC9UlEQVRYR+2YP0zUUBjAf9+RKJPgQK6THptxERPiZOTUxEUj/tlMjCS62xoT3YARl5bJTXByBGcHISQmxhjQ6A6TPRg8JrnE62de6Z0Htne9XhMw4W1N3/u+X7//rwJgzeokygRQMs+HYSksBsr0liNrYrk6gTB3GMBiGNZ9W4al6OqiCOOqfFGYKkD1oIEVRkRwQw5l2FhyCWEMZdp3ZOqgARv6LU/1CDIPbxxZMg8rhmUxj5gcdHWw6khiJSh6+lVgAGXMd2S90/79H9czpOXpd+CsKk7FEe8fBab2whwCdeF6n/ISOFUPuLT1RFbSWLsnSMvTOVUmREJVM74tz1uVGov1C6tR9/rs2zJqefoL6FfYDpSy6SKdQDNDGkAI2yeqvKk4ci/GilMIk40aZ1w95OpIQVgWOKFQDZTLnUAzQbYCorz2HQlhW5flakmFVYFBVWYrjtiN9yEoLIkwkAa0a0jL0x8m4SLrxAKGGenqPMIDVbZrUNqfWE1Qk1AFqAc83HLkVZzrs0AGgKhQDwJG41xluVpGeB99SGKLtTx9i3LTJFUAC5u23MkFcsjTZwWYFjie5CrLUwNYRtnwHYkd+fbENHyr/eZG9als5AJphLSLqdZxL1BubzqyGFP3mkmXFNN74jtrMW8FRdgB7u4EfGiWHGXZd6QcA7iCcBEz1yQkXa7F3ID2wUeEY0HATJ9wRoVxo6SunI+N18gqCu8qtlzrVCNzaYtFVx8BVwJ4UYB5Ec4pfKrYciEOoOiqjXC1ptxv10pzcXccQBQC5VqdhaQkSGO5XN2dRWGWM13XySxKej1zBNmrBRvnYy25fyDIS1kWOdG49zNqseG92xPhcSRsqWuhgoXSn3jOFH3F71Kuaatha91RTpp7d0lhzYxQXQra3W66yO4AHL86vW+nNOpOofgI9JaZAzOAmt80p9tAmgFivlu5Aaw1ZoB2Nkglt/kHJNmSsf08lfBoU2pIy9W/14JuNCTs9e3olpRC1n8B+Qd0Dhp9ddQMugAAAABJRU5ErkJggg==',
 			title : '执行函数',
 			desc : '单独执行函数方法，结果不保存为变量'
 		},{
+			name : 'branch',
+			image : 'docs/images/course/shape-forkjoin.png',
+			title : '条件分支',
+			desc : '按规则顺序选择出线，未命中时走默认分支'
+		},{
+			name : 'control',
+			image : 'docs/images/course/shape-arrow.png',
+			title : '流程控制',
+			desc : '结束分支、控制逐条循环与分页，或结束任务'
+		},{
+			name : 'extract',
+			image : 'docs/images/course/shape-function.png',
+			title : '数据提取',
+			desc : '共用一份输入，按多条 CSS、XPath、JSONPath 或正则规则输出变量'
+		},{
+			name : 'transform',
+			image : 'docs/images/course/shape-var.png',
+			title : '数据处理',
+			desc : '映射和校验字段，筛选、去重或排序对象列表'
+		},{
 			name : 'pagination',
 			image : 'docs/images/course/shape-loop.png',
 			title : '分页采集',
-			desc : '每页处理结束后再请求下一页'
+			desc : '支持固定页数、列表、条件、游标及手动判定'
 		},{
 			name : 'pageDecision',
 			image : 'docs/images/course/shape-forkjoin.png',
@@ -651,8 +838,35 @@ $(function(){
 			name : 'process',
 			image : 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAACMklEQVRYR+2WwXHTQBSGv+fMkNwIB7BvMRVgV0DoIFRAUoGlCpJUsKICnApCB4QKcCrAvslwwEebGfyYp2g1QgmytBmPOaCjtLv/t+/9+neFHT+yY31aAxw6PdwXzgVOgH5lA1OEcTqSy6Ybaw3QdZqIMKoTUOX9PJaoCUQIwEKEp7+U4fdYJmWR504He8IXYJpG8tK+9RJVP0ZhIkKSjuTKv9sOgDJLY8naUwYog6yUN4tYFq0Bek4vEM5ry6tcprFclMeYd57AcQcShCOrxjySYWsAWzTzgZlQOPoDRJkB46p4FeQAJtlc5SwIoIm56sa8cHrSEa4zTzx2sZD51o4D4YfN3QlAz2kf4evOAIoWKLetKxCShD2np2ksY9txXn7Lin6QCdsmoYkjfFgqz/Y7vBYlMXFVbuexDB6sQNdphPBOYOBNlkaSje06bZyEXrxqVBNfwfG9IMrL+6ksHASQJ2EVwIQFEt+OeybsOrWsfoUyW0P0E26MsryDtknoIXwFq9UoWmBlF8GZ+BIGVeHyxLZJWDZhHUC2+7Xy9lssH0MCJmROUQF/aplb63YfIlI3598B8AbcWQsKE8J0qQx9G3pO7Xg99WUMScJGLchD5u43hKkK0WrN5/zUGqeRnBV3gW3dCbPdwU0OUQXPINokYRPDPhjF9t8qWC5YNe4e5cpa0QigdCfcBLHxNMx+z1zcFmubhI8HqJiw8EHgnfCvSbiJdFvfN7ZgW8J+3f8AvwFIqFFyobd5IgAAAABJRU5ErkJggg==',
 			title : '子流程',
-			desc : '执行其他spiderFlow流程，父子流程变量共享'
+			desc : '执行其他spiderFlow流程，可同步等待子流程完成'
 		}];
+		var groups = [
+			['采集与数据',['request','variable','extract','transform','function']],
+			['流程控制',['branch','control','loop','pagination','pageDecision','forkJoin','process']],
+			['存储与辅助',['executeSql','output','comment']]
+		];
+		var sections = {};
+		function section(title){
+			if(!sections[title]){
+				var $section = $('<details open>').appendTo(container);
+				$('<summary>').text(title).appendTo($section);
+				sections[title] = $section;
+			}
+			return sections[title];
+		}
+		$('<input type="search" placeholder="搜索节点" aria-label="搜索节点">').appendTo(container).on('input',function(){
+			var query = this.value.trim().toLowerCase();
+			$(container).find('details').each(function(){
+				var count = 0;
+				$(this).find('.shape-item').each(function(){
+					var show = ($(this).text() + ' ' + this.dataset.shape).toLowerCase().indexOf(query) >= 0;
+					$(this).toggle(show);
+					if(show){ count++; }
+				});
+				$(this).toggle(count > 0);
+				if(query && count){ this.open = true; }
+			});
+		});
 		var addShape = function(shape){
 			var image = new Image();
 			image.src = shape.image;
@@ -668,16 +882,22 @@ $(function(){
 				}
 			}
 			if(!shape.hidden){
-				container.appendChild(image);
+				var group = groups.find(function(entry){ return entry[1].indexOf(shape.name) >= 0; });
+				var $item = $('<div class="shape-item">').attr('data-shape',shape.name).append(image);
+				$('<span>').text(shape.title).appendTo($item);
+				section(group ? group[0] : '扩展').append($item);
 			}
 			
 			if(!shape.disabled){
 				editor.addShape(shape.name,shape.title || 'Label',image,shape.defaultAdd);
 			}
 		}
-		for(var i =0,len = shapes.length;i<len;i++){
-			addShape(shapes[i]);
-		}
+		addShape(shapes[0]);
+		groups.forEach(function(group){
+			group[1].forEach(function(name){
+				addShape(shapes.find(function(shape){ return shape.name === name; }));
+			});
+		});
 		$.ajax({
 			url : 'spider/shapes',
 			type : 'post',
@@ -687,10 +907,6 @@ $(function(){
 				for(var i =0,len = shapeExts.length;i<len;i++){
 					var shape = shapeExts[i];
 					addShape(shape);
-					var image = new Image();
-					image.src = shape.image;
-					image.title = shape.title;
-					editor.addShape(shape.name,shape.title || 'Label',image,false);
 					resizeSlideBar();
 				}
 			}
@@ -706,6 +922,67 @@ function bindToolbarClickAction(editor){
 		editor.setXML($(this).val());
 		editor.onSelectedCell();
 	})
+	$(".properties-container").on('click','.extract-add',function(){
+		appendConfigRow('extract-row','extract-rules');
+		refreshNodeOptions();
+		layui.form.render('select');
+		serializeForm();
+		$('#extract-rules [name=resultName]').last().focus();
+	}).on('click','.extract-remove',function(){
+		$(this).closest('.extract-rule').remove();
+		serializeForm();
+	}).on('click','.extract-options',function(){
+		var $extra = $(this).closest('.extract-rule').find('.extract-extra').toggle();
+		$(this).attr('aria-expanded',String($extra.is(':visible')));
+	}).on('click','.extract-preview',function(){
+		previewExtract(this);
+	}).on('click','.branch-add',function(){
+		appendConfigRow('branch-row','branch-rules');
+		layui.form.render('select');
+		serializeForm();
+	}).on('click','.branch-remove',function(){
+		$(this).closest('.branch-rule').remove();
+		serializeForm();
+	}).on('click','.transform-add-field',function(){
+		appendConfigRow('transform-field-row','transform-fields');
+		layui.form.render('select');
+		serializeForm();
+	}).on('click','.transform-remove-field',function(){
+		$(this).closest('tr').remove();
+		serializeForm();
+	}).on('click','.transform-preview',function(){
+		serializeForm();
+		var button = this;
+		var $container = $(button).closest('.layui-tab-item');
+		var $result = $container.find('.transform-preview-result').text('正在试跑…');
+		var cell = editor.getModel().getCell($('.properties-container').attr('data-cellid'));
+		button.disabled = true;
+		$.ajax({
+			url : 'spider/transform/preview',
+			type : 'POST',
+			dataType : 'json',
+			data : {
+				configuration : JSON.stringify(cell.data.object),
+				sample : $container.find('#transform-sample').val()
+			},
+			success : function(response){
+				$result.empty();
+				if(response.code != 1){
+					$result.text(response.message || '试跑失败');
+					return;
+				}
+				var value = response.data;
+				var json = value !== null && typeof value === 'object' ? value : null;
+				renderCopyableValue($result[0], JSON.stringify(value, null, 2), json);
+			},
+			error : function(){
+				$result.text('试跑请求失败，请检查服务连接');
+			},
+			complete : function(){
+				button.disabled = false;
+			}
+		});
+	});
 	$(".toolbar-container").on('click','.btn-delete',function(){
 		editor.deleteSelectCells();
 	}).on("click",".btn-selectAll",function(){
@@ -743,9 +1020,9 @@ function bindToolbarClickAction(editor){
 		socket.send(JSON.stringify({
 			eventType : 'resume'
 		}));
-	}).on('click','.btn-test',function(){
+	}).on('click','.btn-test:not(.disabled)',function(){
 		runSpider(false);
-	}).on('click','.btn-debug',function(){
+	}).on('click','.btn-debug:not(.disabled)',function(){
 		runSpider(true);
 	}).on('click',".btn-return",function(){
 		parent.openTab('爬虫列表','welcome','spiderList.html')
@@ -785,11 +1062,12 @@ function bindToolbarClickAction(editor){
 			return false;
 		}
 	}).on('click','.btn-dock-bottom',function(){
-		resizeSlideBar();
 		$('.main-container').removeClass('right');
+		resizeSlideBar();
 		$('.properties-container').height(200).width('100%');
 		$('.sidebar-container').css('bottom','200px');
 		$('.editor-container').css({bottom:'200px',right:''});
+		$('.xml-container').css('width','');
 		$('.main-container .resize-container').attr('style','left:0px;top:auto;bottom:190px');
 		var resize = $('.resize-container')[0]
 		resize.onmousedown = function(e){
@@ -817,12 +1095,177 @@ function bindToolbarClickAction(editor){
 	})
 	$('.btn-dock-bottom').click();
 }
+function traceStatus(event){
+	var labels = {
+		'completed' : '执行成功',
+		'failed' : '执行失败',
+		'matched' : '条件命中',
+		'not-matched' : '条件未命中',
+		'exception-flow' : '异常流转不匹配',
+		'pagination-phase' : '分页阶段不匹配',
+		'error' : '条件计算失败'
+	};
+	return labels[event.status] || event.status;
+}
+function traceTitle(event){
+	var node = event.nodeName || event.nodeId;
+	return event.kind == 'edge' ? (event.fromName || event.fromId) + ' → ' + node : node;
+}
+function traceBounds(testWindow){
+	var width = window.innerWidth;
+	var height = window.innerHeight;
+	var panel = testWindow.getBoundingClientRect();
+	var buttons = testWindow.querySelector('.layui-layer-btn').getBoundingClientRect();
+	var gap = 10;
+	// 优先与日志并排，窄屏时使用按钮栏上方或下方的可用空间
+	var left = gap;
+	var top = gap;
+	var w = Math.min(760, width - gap * 2);
+	var h = Math.min(540, height - gap * 2);
+	if(panel.left >= 440 + gap * 2){
+		w = Math.min(w, panel.left - gap * 2);
+		left = panel.left - w - gap;
+	}else if(width - panel.right >= 440 + gap * 2){
+		left = panel.right + gap;
+		w = Math.min(w, width - left - gap);
+	}else{
+		if(height - panel.bottom >= 300 || height - panel.bottom > buttons.top){
+			top = panel.bottom + gap;
+			h = Math.min(h, height - top - gap);
+		}else{
+			h = Math.min(h, buttons.top - gap * 2);
+		}
+	}
+	return {left:left, top:top, width:w, height:h};
+}
+function openExecutionTrace(events, testWindow, onClose){
+	var content = '<div class="execution-trace">' +
+		'<div class="execution-trace-filters"><select class="layui-input" aria-label="事件类型">' +
+		'<option value="">全部事件</option><option value="node">节点</option><option value="edge">连线</option></select>' +
+		'<input class="layui-input" type="search" placeholder="按节点或结果筛选" aria-label="筛选运行轨迹"></div>' +
+		'<div class="execution-trace-limit" role="status"></div>' +
+		'<ul class="execution-trace-list"></ul><div class="execution-trace-detail"></div></div>';
+	var bounds = traceBounds(testWindow);
+	// 让 Layui 创建并挂载弹窗，再绑定实际显示的轨迹列表和筛选控件
+	var index = layui.layer.open({
+		type : 1,
+		title : '运行轨迹',
+		content : content,
+		area : [bounds.width + 'px', bounds.height + 'px'],
+		offset : [bounds.top + 'px', bounds.left + 'px'],
+		shade : 0,
+		end : function(){
+			$(window).off('resize',reposition);
+			onClose();
+		}
+	});
+	function reposition(){
+		layui.layer.style(index,traceBounds(testWindow));
+	}
+	$(window).on('resize',reposition);
+	var $content = $('#layui-layer' + index).find('.execution-trace');
+	var $list = $content.find('.execution-trace-list');
+	var $detail = $content.find('.execution-trace-detail');
+	var $limit = $content.find('.execution-trace-limit');
+	var $kind = $content.find('select');
+	var $query = $content.find('input');
+	function append(event){
+		if(event.kind == 'limit'){
+			$limit.text('已保留前 ' + event.count + ' 条事件，本次运行继续执行。');
+			return;
+		}
+		var title = traceTitle(event);
+		var status = traceStatus(event);
+		var query = $query.val().trim().toLowerCase();
+		if(($kind.val() && event.kind != $kind.val()) ||
+				(query && (title + ' ' + status).toLowerCase().indexOf(query) < 0)){
+			return;
+		}
+		var elapsed = event.kind == 'node' ? ' · ' + event.durationMs.toFixed(1) + ' ms' : '';
+		var $row = $('<li>');
+		$('<button type="button" class="layui-btn layui-btn-primary layui-btn-fluid">')
+			.text('#' + event.sequence + '  ' + title + ' · ' + status + elapsed)
+			.on('click',function(){
+				$list.find('button[aria-pressed=true]').attr('aria-pressed','false');
+				$(this).attr('aria-pressed','true');
+				$detail.empty();
+				var data = event.kind == 'node'
+					? {'输入变量': event.input, '执行后变量': event.output}
+					: {'起点': event.fromId, '终点': event.nodeId, '条件': event.condition || '直接流转'};
+				if(event.error){
+					data['异常'] = event.error;
+				}
+				renderCopyableValue($detail[0], JSON.stringify(data, null, 2), data);
+			}).appendTo($row);
+		$list.append($row);
+	}
+	function refresh(){
+		$list.empty();
+		$detail.empty();
+		$limit.empty();
+		events.forEach(append);
+	}
+	$kind.on('change',refresh);
+	$query.on('input',refresh);
+	refresh();
+	return {index : index, append : append, refresh : refresh};
+}
+function checkNodeSettings(){
+	var cells = editor.getModel().cells;
+	for(var id in cells){
+		var cell = cells[id];
+		if(!cell.data){ continue; }
+		var data = cell.data.object;
+		var error = '';
+		if(data.shape == 'request' && (data.responseName || 'resp').trim() == (data.resultName || 'requestResult').trim()){
+			error = '响应变量和结果变量需要使用不同名称';
+		}
+		if(data.shape == 'extract'){
+			error = validateExtract(data);
+		}
+		if(data.shape == 'branch'){
+			var names = (data.route || []).map(function(name){ return name.trim(); });
+			if(!names.length || names.some(function(name,i){ return !name || !data.left || !(data.left[i] || '').trim(); })){
+				error = '请填写分支名和判断变量';
+			}else if((cell.edges || []).some(function(edge){
+				return edge.source === cell && edge.value && names.indexOf(edge.value.trim()) < 0;
+			})){
+				error = '出线名称与分支名不匹配，请检查连线';
+			}
+		}
+		if(data.shape == 'pagination' && data.stopMode && data.stopMode != 'manual'){
+			if(data.stopMode == 'count'){
+				if(!(Number(data.maxPages) > 0)){ error = '固定页数需要设置最多处理页数'; }
+			}else if(!cells[data.checkNode] || !(data.checkValue || '').trim()){
+				error = '请选择判定位置并填写判定值';
+			}
+		}
+		if(error){
+			editor.selectCell(cell);
+			layui.layer.msg(error);
+			return false;
+		}
+	}
+	return true;
+}
 function runSpider(debug){
 	validXML(function(){
+		if(!checkNodeSettings()){ return; }
 		$(".btn-debug,.btn-test,.btn-resume").addClass('disabled');
 		$(".btn-stop").removeClass('disabled');
 		var LogViewer;
 		var tableMap = {};
+		var traceEvents = [];
+		var traceView;
+		var traceButton;
+		var $controls;
+		function updateControl(state){
+			var $title = $controls.closest('.layer-test').find('.layui-layer-title');
+			$title.text('测试窗口' + (state ? ' · ' + taskStateText(state) : '')).attr('title',state && state.message || '');
+			renderTaskControl($controls,state,function(action,token){
+				socket.send(JSON.stringify({eventType:'control',action:action,token:token}));
+			});
+		}
 		var first = true;
 		var filterText = '';
 		var testWindowIndex = layui.layer.open({
@@ -897,8 +1340,16 @@ function runSpider(debug){
 						eventType : 'stop'
 					}));
 				}else{
+					serializeForm();
+					if(!checkNodeSettings()){ return false; }
 					$(".btn-debug,.btn-test,.btn-resume").addClass('disabled');
 					$(".btn-stop").removeClass('disabled');
+					updateControl({status:'running'});
+					traceEvents.length = 0;
+					traceButton.text('运行轨迹');
+					if(traceView){
+						traceView.refresh();
+					}
 					socket.send(JSON.stringify({
 						eventType : debug ? 'debug' : 'test',
 						message : editor.getXML()
@@ -908,6 +1359,9 @@ function runSpider(debug){
 				return false;
 			},
 			end : function(){
+				if(traceView){
+					layui.layer.close(traceView.index);
+				}
 				if(socket){
 					socket.close();
 					$(".spiderflow-debug-tooltip").remove();
@@ -940,8 +1394,16 @@ function runSpider(debug){
 					.on("keyup","input",function(){
 						LogViewer.filter(this.value);
 					});
+				$controls = $('<span class="task-controls">').insertBefore($(layero).find('.layui-layer-btn .layui-inline'));
+				traceButton = $('<button type="button" class="trace-button">运行轨迹</button>')
+					.on('click',function(){
+						if(!traceView){
+							traceView = openExecutionTrace(traceEvents,layero[0],function(){traceView = null;});
+						}
+					}).insertBefore($(layero).find('.layui-layer-btn .layui-inline'));
 				socket = createWebSocket({
 					onopen : function(){
+						updateControl({status:'running'});
 						socket.send(JSON.stringify({
 							eventType : debug ? 'debug' : 'test',
 							message : editor.getXML()
@@ -951,11 +1413,22 @@ function runSpider(debug){
 						var event = JSON.parse(e.data);
 						var eventType = event.eventType;
 						var message = event.message;
-						if(eventType == 'finish'){
+						if(eventType == 'control'){
+							updateControl(message);
+						}else if(eventType == 'finish'){
+							updateControl(null);
 							$(".spiderflow-debug-tooltip").remove();
 							$("#layui-layer" + testWindowIndex).find('.layui-layer-btn3').html('重新开始');
 							$(".btn-stop,.btn-resume").addClass('disabled');
 							$(".btn-test,.btn-debug").removeClass('disabled')
+						}else if(eventType == 'error'){
+							layui.layer.msg($('<div>').text(message || '运行失败').html());
+						}else if(eventType == 'trace'){
+							traceEvents.push(message);
+							traceButton.text('运行轨迹 (' + traceEvents.length + ')');
+							if(traceView){
+								traceView.append(message);
+							}
 						}else if(eventType == 'output'){
 							var tableId = 'output-' + message.nodeId;
 							var $table = $('#' + tableId);
@@ -1078,6 +1551,9 @@ function runSpider(debug){
 							var type = message.event;
 							editor.selectCell(editor.graph.model.cells[message.nodeId]);
 							var selector;
+							if(type == 'transform-result'){
+								selector = '.properties-container [data-transform-result]';
+							}
 							if(type == 'request-result'){
 								$('.properties-container .layui-tab-title li:first').click();
 								selector = '.properties-container [data-request-debug="' + message.key + '"]';

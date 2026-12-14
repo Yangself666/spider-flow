@@ -25,9 +25,50 @@
 					<label class="layui-form-label">最多处理页数</label>
 					<div class="layui-input-block">
 						<input type="number" name="maxPages" min="0" class="layui-input" value="{{=d.data.object.maxPages || '0'}}">
-						<div class="layui-form-mid layui-word-aux">0 表示按分页判定处理至末页。页内可使用 <code>pageNumber</code> 和 <code>pageSize</code>。</div>
+						<div class="layui-form-mid layui-word-aux">0 表示不限制页数。页内可使用 <code>pageNumber</code> 和 <code>pageSize</code>。</div>
 					</div>
 				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">递增步长</label>
+					<div class="layui-input-block">
+						<input type="number" min="1" class="layui-input" name="pageStep" value="{{=d.data.object.pageStep || '1'}}" placeholder="">
+					</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">停止方式</label>
+					<div class="layui-input-block">
+						<select name="stopMode" lay-filter="nodeOption">
+							<option value="manual" {{d.data.object.stopMode == 'manual' ? 'selected' : ''}}>手动判定 · 使用分页判定节点</option>
+							<option value="count" {{d.data.object.stopMode == 'count' ? 'selected' : ''}}>达到指定页数</option>
+							<option value="list" {{d.data.object.stopMode == 'list' ? 'selected' : ''}}>列表为空</option>
+							<option value="full" {{d.data.object.stopMode == 'full' ? 'selected' : ''}}>条数不足一页</option>
+							<option value="present" {{d.data.object.stopMode == 'present' ? 'selected' : ''}}>下一页标记为空</option>
+							<option value="boolean" {{d.data.object.stopMode == 'boolean' ? 'selected' : ''}}>继续条件为 false</option>
+							<option value="cursor" {{d.data.object.stopMode == 'cursor' ? 'selected' : ''}}>游标为空或未变化</option>
+						</select>
+					</div>
+				</div>
+				<div class="layui-form-item" data-visible="stopMode:list,full,present,boolean,cursor">
+					<label class="layui-form-label">判定位置</label>
+					<div class="layui-input-block">
+						<select name="checkNode" lay-filter="nodeOption">
+							<option value="" {{d.data.object.checkNode == '' ? 'selected' : ''}}>请选择每页执行一次的节点</option>
+						</select>
+					</div>
+				</div>
+				<div class="layui-form-item" data-visible="stopMode:list,full,present,boolean,cursor">
+					<label class="layui-form-label">判定值</label>
+					<div class="layui-input-block">
+						<input type="text" class="layui-input" name="checkValue" value="{{=d.data.object.checkValue}}" placeholder="例如 ${items} 或 ${hasNext}">
+					</div>
+				</div>
+				<div class="layui-form-item" data-visible="stopMode:cursor">
+					<label class="layui-form-label">初始游标</label>
+					<div class="layui-input-block">
+						<input type="text" class="layui-input" name="initialCursor" value="{{=d.data.object.initialCursor}}" placeholder="可留空，在请求中引用 ${pageCursor}">
+					</div>
+				</div>
+				<div class="node-help">固定页数需设置上限。自动判定在所选节点执行后读取表达式，当前页处理完再翻页。只有手动模式需要分页判定节点。</div>
 			</form>
 		</div>
 	</div>

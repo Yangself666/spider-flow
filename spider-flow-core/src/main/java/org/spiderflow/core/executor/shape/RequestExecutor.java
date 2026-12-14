@@ -120,6 +120,17 @@ public class RequestExecutor implements ShapeExecutor,Grammerable, SpiderListene
 
 	@Override
 	public void execute(SpiderNode node, SpiderContext context, Map<String,Object> variables) {
+		String responseName = NodeValues.output(node, "responseName", "resp");
+		String resultName = NodeValues.output(node, "resultName", "requestResult");
+		if(responseName.equals(resultName)){
+			throw new IllegalArgumentException("响应变量和结果变量需要使用不同名称");
+		}
+		Set<Integer> accepted = new HashSet<>();
+		for(String code : node.getStringJsonValue("acceptedStatus", "").split("[,，]")){
+			if(!code.isBlank()){
+				accepted.add(Integer.parseInt(code.trim()));
+			}
+		}
 		Map<String, Object> result = new LinkedHashMap<>();
 		result.put("type", "error");
 		result.put("statusCode", null);
@@ -129,10 +140,13 @@ public class RequestExecutor implements ShapeExecutor,Grammerable, SpiderListene
 		result.put("error", null);
 		long started = System.nanoTime();
 		try {
-			HttpResponse response = executeRequest(node, context, variables, result, started);
-			variables.put("resp", response);
+			HttpResponse response = executeRequest(node, context, variables, result, started, accepted);
+			variables.put(responseName, response);
+			if(response != null && !accepted.isEmpty() && !accepted.contains(response.getStatusCode())){
+				result.put("error", "HTTP 状态码未通过校验：" + response.getStatusCode());
+			}
 		} catch (RuntimeException e) {
-			variables.put("resp", null);
+			variables.put(responseName, null);
 			result.put("type", "error");
 			result.put("statusCode", null);
 			if(result.get("error") == null){
@@ -141,11 +155,11 @@ public class RequestExecutor implements ShapeExecutor,Grammerable, SpiderListene
 			throw e;
 		} finally {
 			result.put("elapsedMs", (System.nanoTime() - started) / 1_000_000);
-			variables.put("requestResult", result);
+			variables.put(resultName, result);
 			context.pause(node.getNodeId(), "request-result", "requestResult", result);
 			if(context.isDebug() && context.isRunning() && "1".equals(node.getStringJsonValue(DEBUG_RESPONSE_BODY))
-					&& variables.get("resp") instanceof HttpResponse){
-				HttpResponse response = (HttpResponse) variables.get("resp");
+					&& variables.get(responseName) instanceof HttpResponse){
+				HttpResponse response = (HttpResponse) variables.get(responseName);
 				String body;
 				try {
 					body = response.getHtml();
@@ -155,10 +169,14 @@ public class RequestExecutor implements ShapeExecutor,Grammerable, SpiderListene
 				context.pause(node.getNodeId(), "request-result", "responseBody", body);
 			}
 		}
+		// HTTP 校验失败时保留响应正文和状态，异常分支仍可读取
+		if("http".equals(result.get("type")) && result.get("error") != null){
+			throw new IllegalStateException(result.get("error").toString());
+		}
 	}
 
 	private HttpResponse executeRequest(SpiderNode node, SpiderContext context, Map<String,Object> variables,
-			Map<String, Object> result, long started) {
+			Map<String, Object> result, long started, Set<Integer> accepted) {
 		CookieContext cookieContext = context.getCookieContext();
 		String sleepCondition = node.getStringJsonValue(SLEEP);
 		if(StringUtils.isNotBlank(sleepCondition)){
@@ -325,7 +343,8 @@ public class RequestExecutor implements ShapeExecutor,Grammerable, SpiderListene
 			result.put("url", response == null ? url : response.getUrl());
 			result.put("error", exception == null ? null : exception.toString());
 			result.put("elapsedMs", (System.nanoTime() - started) / 1_000_000);
-			boolean success = response != null && response.getStatusCode() == 200;
+			boolean success = response != null && (accepted.isEmpty()
+					? response.getStatusCode() == 200 : accepted.contains(response.getStatusCode()));
 			if(response != null){
 				String charset = node.getStringJsonValue(RESPONSE_CHARSET);
 				if(StringUtils.isNotBlank(charset)){

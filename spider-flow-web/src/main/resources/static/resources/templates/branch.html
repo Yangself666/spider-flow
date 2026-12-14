@@ -1,0 +1,58 @@
+<div class="layui-tab layui-tab-fixed layui-tab-brief">
+	<ul class="layui-tab-title"><li class="layui-this">配置</li></ul>
+	<div class="layui-tab-content">
+		<div class="layui-tab-item layui-show">
+			<form class="layui-form editor-form-node">
+				<div class="layui-form-item">
+					<label class="layui-form-label">节点名称</label>
+					<div class="layui-input-block">
+						<input type="text" name="value" class="layui-input" value="{{=d.value}}">
+					</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">匹配模式</label>
+					<div class="layui-input-block">
+						<select name="matchMode" lay-filter="nodeOption">
+							<option value="first" {{d.data.object.matchMode == 'first' ? 'selected' : ''}}>首个命中</option>
+							<option value="all" {{d.data.object.matchMode == 'all' ? 'selected' : ''}}>全部命中</option>
+						</select>
+					</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">同名条件</label>
+					<div class="layui-input-block">
+						<select name="logic" lay-filter="nodeOption">
+							<option value="and" {{d.data.object.logic == 'and' ? 'selected' : ''}}>全部满足 AND</option>
+							<option value="or" {{d.data.object.logic == 'or' ? 'selected' : ''}}>任一满足 OR</option>
+						</select>
+					</div>
+				</div>
+				<div class="node-help">按分支第一次出现的顺序判断。在出线上选择分支名，未指定时作为默认分支。命中名称列表写入 branchResult。</div>
+
+				<div id="branch-rules"></div>
+				<template id="branch-row">
+					<div class="branch-rule">
+						<input class="layui-input array" name="route" placeholder="分支名" aria-label="分支名">
+						<input class="layui-input array" name="left" placeholder="变量或表达式" aria-label="变量或表达式">
+						<select class="array" name="operator" aria-label="判断方式">
+							<option value="eq">等于</option>
+							<option value="ne">不等于</option>
+							<option value="gt">大于</option>
+							<option value="lt">小于</option>
+							<option value="empty">为空</option>
+							<option value="present">不为空</option>
+							<option value="contains">包含</option>
+							<option value="excludes">不包含</option>
+							<option value="regex">正则匹配</option>
+							<option value="expression">布尔表达式</option>
+						</select>
+						<input class="layui-input array" name="right" placeholder="值或表达式" aria-label="判断值">
+						<button type="button" class="layui-btn layui-btn-primary layui-btn-sm branch-remove">删除</button>
+					</div>
+				</template>
+				<button type="button" class="layui-btn layui-btn-primary layui-btn-sm branch-add">添加条件</button>
+				<div class="node-help">示例：正常 ｜ requestResult.statusCode ｜ 等于 ｜ 200。自定义条件选“布尔表达式”，在变量栏填写 ${...}。</div>
+			</form>
+		</div>
+	</div>
+</div>

@@ -59,12 +59,25 @@ public class ExecuteSQLExecutor implements ShapeExecutor, Grammerable {
 
 	@Override
 	public void execute(SpiderNode node, SpiderContext context, Map<String, Object> variables) {
+		String resultName = NodeValues.output(node, "resultName", "rs");
+		try {
+			executeSql(node, context, variables, resultName);
+		} catch (RuntimeException e) {
+			// 参数求值和连接失败也要清空旧查询结果，只有成功查重才能返回 0
+			if(STATEMENT_SELECT_INT.equals(node.getStringJsonValue(STATEMENT_TYPE))){
+				variables.put(resultName, null);
+			}
+			throw e;
+		}
+	}
+
+	private void executeSql(SpiderNode node, SpiderContext context, Map<String, Object> variables, String resultName) {
 		String dsId = node.getStringJsonValue(DATASOURCE_ID);
 		String sql = node.getStringJsonValue(SQL);
 		if (StringUtils.isBlank(dsId)) {
-			logger.warn("数据源ID为空！");
+			throw new IllegalArgumentException("数据源ID为空");
 		} else if (StringUtils.isBlank(sql)) {
-			logger.warn("sql为空！");
+			throw new IllegalArgumentException("SQL 为空");
 		} else {
 			JdbcTemplate template = new JdbcTemplate(DataSourceUtils.getDataSource(dsId));
 			//把变量替换成占位符
@@ -78,9 +91,8 @@ public class ExecuteSQLExecutor implements ShapeExecutor, Grammerable {
 			}
 			try {
 				Object sqlObject = ExpressionUtils.execute(sql, variables);
-				if(sqlObject == null){
-					logger.warn("获取的sql为空！");
-					return;
+				if(sqlObject == null || sqlObject.toString().isBlank()){
+					throw new IllegalArgumentException("SQL 表达式结果为空");
 				}
 				sql = sqlObject.toString();
 				context.pause(node.getNodeId(),"common",SQL,sql);
@@ -116,12 +128,12 @@ public class ExecuteSQLExecutor implements ShapeExecutor, Grammerable {
 				boolean isStream = "1".equals(node.getStringJsonValue(SELECT_RESULT_STREAM));
 				try {
 					if (isStream) {
-						variables.put("rs", template.queryForRowSet(sql, params));
+						variables.put(resultName, template.queryForRowSet(sql, params));
 					} else {
-						variables.put("rs", template.queryForList(sql, params));
+						variables.put(resultName, template.queryForList(sql, params));
 					}
 				} catch (Exception e) {
-					variables.put("rs", null);
+					variables.put(resultName, null);
 					logger.error("执行sql出错,异常信息:{}", e.getMessage(), e);
 					ExceptionUtils.wrapAndThrow(e);
 				}
@@ -129,23 +141,15 @@ public class ExecuteSQLExecutor implements ShapeExecutor, Grammerable {
 				Map<String, Object> rs;
 				try {
 					rs = template.queryForMap(sql, params);
-					variables.put("rs", rs);
+					variables.put(resultName, rs);
 				} catch (Exception e) {
-					variables.put("rs", null);
+					variables.put(resultName, null);
 					logger.error("执行sql出错,异常信息:{}", e.getMessage(), e);
 					ExceptionUtils.wrapAndThrow(e);
 				}
 			} else if (STATEMENT_SELECT_INT.equals(statementType)) {
-				Integer rs;
-				try {
-					rs = template.queryForObject(sql, params, Integer.class);
-					rs = rs == null ? 0 : rs;
-					variables.put("rs", rs);
-				} catch (Exception e) {
-					variables.put("rs", 0);
-					logger.error("执行sql出错,异常信息:{}", e.getMessage(), e);
-					ExceptionUtils.wrapAndThrow(e);
-				}
+				Integer rs = template.queryForObject(sql, params, Integer.class);
+				variables.put(resultName, rs);
 			} else if (STATEMENT_UPDATE.equals(statementType) || STATEMENT_INSERT.equals(statementType) || STATEMENT_DELETE.equals(statementType)) {
 				try {
 					int updateCount = 0;
@@ -162,10 +166,10 @@ public class ExecuteSQLExecutor implements ShapeExecutor, Grammerable {
 					} else {
 						updateCount = template.update(sql, params);
 					}
-					variables.put("rs", updateCount);
+					variables.put(resultName, updateCount);
 				} catch (Exception e) {
 					logger.error("执行sql出错,异常信息:{}", e.getMessage(), e);
-					variables.put("rs", -1);
+					variables.put(resultName, -1);
 					ExceptionUtils.wrapAndThrow(e);
 				}
 			} else if(STATEMENT_INSERT_PK.equals(statementType)) {
@@ -177,10 +181,10 @@ public class ExecuteSQLExecutor implements ShapeExecutor, Grammerable {
 						new ArgumentPreparedStatementSetter(params).setValues(ps);
 						return ps;
 					}, keyHolder);
-					variables.put("rs", keyHolder.getKey().intValue());
+					variables.put(resultName, keyHolder.getKey().intValue());
 				} catch (Exception e) {
 					logger.error("执行sql出错,异常信息:{}", e.getMessage(), e);
-					variables.put("rs", -1);
+					variables.put(resultName, -1);
 					ExceptionUtils.wrapAndThrow(e);
 				}
 			}

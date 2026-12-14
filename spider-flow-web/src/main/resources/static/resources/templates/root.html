@@ -31,6 +31,27 @@
 					<input type="number" min="1" name="threadCount" placeholder="请输入线程数" autocomplete="off" class="layui-input" value="{{=d.data.object.threadCount}}">
 				</div>
 			</div>
+			<div class="layui-col-md4">
+				<label class="layui-form-label">节点异常</label>
+				<div class="layui-input-block">
+					<select name="failurePolicy" lay-filter="nodeOption">
+						<option value="flow">按连线处理</option>
+						<option value="fail" {{d.data.object.failurePolicy == 'fail' ? 'selected' : ''}}>终止任务</option>
+						<option value="pause" {{d.data.object.failurePolicy == 'pause' ? 'selected' : ''}}>暂停，等待人工处理</option>
+						<option value="retryPause" {{d.data.object.failurePolicy == 'retryPause' ? 'selected' : ''}}>自动重试后暂停</option>
+						<option value="skip" {{d.data.object.failurePolicy == 'skip' ? 'selected' : ''}}>跳过当前记录</option>
+					</select>
+				</div>
+			</div>
+			<div class="layui-col-md4">
+				<label class="layui-form-label">重试次数</label>
+				<div class="layui-input-block"><input class="layui-input" type="number" min="0" name="failureRetries" value="{{=d.data.object.failureRetries || '3'}}"></div>
+			</div>
+			<div class="layui-col-md4">
+				<label class="layui-form-label">间隔(毫秒)</label>
+				<div class="layui-input-block"><input class="layui-input" type="number" min="0" name="failureDelay" value="{{=d.data.object.failureDelay || '5000'}}"></div>
+			</div>
+			<div class="layui-col-md12 node-help">重试设置供选择“自动重试后暂停”的节点使用，先执行请求自身的重试。暂停保留内存现场，重启服务或关闭测试窗口后结束。写入操作请确认可重复执行。</div>
     	</form>
     </div>
     <div class="layui-tab-item">

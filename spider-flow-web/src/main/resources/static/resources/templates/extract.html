@@ -1,0 +1,71 @@
+<div class="layui-tab layui-tab-fixed layui-tab-brief">
+	<ul class="layui-tab-title"><li class="layui-this">配置</li></ul>
+	<div class="layui-tab-content">
+		<div class="layui-tab-item layui-show extract-panel">
+			<form class="layui-form editor-form-node">
+				<input type="hidden" name="extractMode" value="multi">
+				<div class="extract-header">
+					<label>节点名称<input type="text" class="layui-input" name="value" value="{{=d.value}}"></label>
+					<label>输入表达式<input type="text" class="layui-input" name="source" value="${resp}"></label>
+					<button type="button" class="layui-btn layui-btn-sm extract-add">添加提取规则</button>
+				</div>
+				<div id="extract-rules"></div>
+				<template id="extract-row">
+					<div class="extract-rule">
+						<div class="extract-main">
+							<input class="layui-input array" name="resultName" aria-label="输出变量" placeholder="输出变量">
+							<select name="method" class="array" lay-filter="nodeOption" aria-label="提取方式">
+								<option value="css">CSS</option>
+								<option value="xpath">XPath</option>
+								<option value="json">JSONPath</option>
+								<option value="regex">正则表达式</option>
+							</select>
+							<input class="layui-input array" name="rule" aria-label="提取规则">
+							<div data-visible="method:css,xpath">
+								<select class="array" name="readAs" lay-filter="nodeOption" aria-label="提取内容">
+									<option value="text">文本</option>
+									<option value="attr">属性</option>
+									<option value="html">内部 HTML</option>
+									<option value="outer">完整 HTML</option>
+								</select>
+							</div>
+							<input class="layui-input array" name="attribute" value="href" placeholder="属性名" aria-label="属性名" data-visible="method:css,xpath readAs:attr">
+							<label data-visible="method:regex">分组<input class="layui-input array" name="group" value="0" title="0 表示完整匹配"></label>
+							<select class="array" name="quantity" aria-label="返回方式">
+								<option value="all">全部匹配</option>
+								<option value="first">首个匹配</option>
+							</select>
+							<div class="extract-actions">
+								<button type="button" class="layui-btn layui-btn-primary layui-btn-sm extract-options" aria-expanded="false">选项</button>
+								<button type="button" class="layui-btn layui-btn-primary layui-btn-sm extract-preview">试跑</button>
+								<button type="button" class="layui-btn layui-btn-primary layui-btn-sm extract-remove">删除</button>
+							</div>
+						</div>
+						<div class="extract-extra" style="display:none">
+							<input class="layui-input array" name="fallback" placeholder="默认值（文本）" aria-label="默认值">
+							<select class="array" name="required" aria-label="必填校验">
+								<option value="0">允许为空</option>
+								<option value="1">必填</option>
+							</select>
+							<select class="array" name="trimText" aria-label="首尾空格">
+								<option value="0">保留空格</option>
+								<option value="1">去除首尾空格</option>
+							</select>
+							<select class="array" name="onError" aria-label="提取异常处理">
+								<option value="fail">异常时节点报错</option>
+								<option value="fallback">异常时按空值处理</option>
+							</select>
+						</div>
+					</div>
+				</template>
+			</form>
+			<div class="node-help">各行共用输入，输出变量可直接在下游引用。全部匹配返回列表，首个匹配返回单值。空结果先使用默认值，再检查必填。</div>
+			<details class="extract-sample">
+				<summary>样例试跑</summary>
+				<textarea class="layui-textarea" aria-label="样例内容" placeholder="粘贴 HTML、JSON 或文本，仅本次试跑使用" spellcheck="false"></textarea>
+				<button type="button" class="layui-btn layui-btn-sm extract-preview">试跑全部规则</button>
+				<pre role="status" class="extract-result"></pre>
+			</details>
+		</div>
+	</div>
+</div>

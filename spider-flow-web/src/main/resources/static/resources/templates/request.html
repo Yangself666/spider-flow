@@ -135,6 +135,25 @@
 				</div>
 			</div>
 
+				<div class="layui-form-item">
+					<label class="layui-form-label">响应变量</label>
+					<div class="layui-input-block">
+						<input type="text" class="layui-input" name="responseName" value="{{=d.data.object.responseName || 'resp'}}" placeholder="">
+					</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">结果变量</label>
+					<div class="layui-input-block">
+						<input type="text" class="layui-input" name="resultName" value="{{=d.data.object.resultName || 'requestResult'}}" placeholder="">
+					</div>
+				</div>
+				<div class="node-help">重试条件中使用 resp 和 requestResult，下游节点使用这里设置的名称。</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">成功状态码</label>
+					<div class="layui-input-block">
+						<input class="layui-input" name="acceptedStatus" placeholder="留空保留所有 HTTP 响应，填写 200,404 时其他状态触发异常" value="{{=d.data.object.acceptedStatus}}">
+					</div>
+				</div>
     	</form>
     </div>
     <div class="layui-tab-item">

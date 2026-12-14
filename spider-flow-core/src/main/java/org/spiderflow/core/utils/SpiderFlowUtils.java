@@ -62,6 +62,9 @@ public class SpiderFlowUtils {
 			for (Entry<String, String> edge : entries) {
 				SpiderNode sourceNode = nodeMap.get(edge.getKey());
 				SpiderNode targetNode = nodeMap.get(edge.getValue());
+				if("branch".equals(sourceNode.getStringJsonValue("shape"))){
+					targetNode.setRoute(sourceNode.getNodeId(), edgeNode.getNodeName().trim());
+				}
 				//设置流转条件
 				targetNode.setCondition(sourceNode.getNodeId(),edgeNode.getStringJsonValue("condition"));
 				//设置流转特性

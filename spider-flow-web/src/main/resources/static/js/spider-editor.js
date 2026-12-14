@@ -19,6 +19,16 @@ function SpiderEditor(options){
 		this.editor.setGraphContainer(options.element);
 		this.graph = this.editor.graph;
 		this.graph.setConnectable(true);
+		// 新建连线默认只在上游成功时流转，加载历史 XML 时沿用原配置
+		this.graph.connectionHandler.addListener(mxEvent.CONNECT,function(sender,evt){
+			var edge = evt.getProperty('cell');
+			if(edge){
+				edge.data = edge.data || new JsonProperty();
+				if(edge.data.get('exception-flow') == null){
+					edge.data.set('exception-flow','2');
+				}
+			}
+		});
 		this.graph.setMultigraph(false);	//禁止重复连接
 		this.graph.setAllowLoops(true);		//允许自己连自己
 		this.configureDragScroll();
@@ -231,7 +241,8 @@ SpiderEditor.prototype.addShape = function(shape,label,element,defaultAdd){
 	dragElt.style.border = 'dashed black 1px';
 	dragElt.style.width = '32px';
 	dragElt.style.height = '32px';
-	var ds = mxUtils.makeDraggable(element, this.graph, funct, dragElt, 0, 0, true, true);
+	var dragSource = element.closest('.shape-item') || element;
+	var ds = mxUtils.makeDraggable(dragSource, this.graph, funct, dragElt, 0, 0, true, true);
 	ds.setGuidesEnabled(true);
 	if(defaultAdd){
 		var parent = this.graph.getDefaultParent();

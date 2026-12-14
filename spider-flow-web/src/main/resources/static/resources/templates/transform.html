@@ -1,0 +1,87 @@
+<div class="layui-tab layui-tab-fixed layui-tab-brief">
+	<ul class="layui-tab-title"><li class="layui-this">配置</li></ul>
+	<div class="layui-tab-content">
+		<div class="layui-tab-item layui-show">
+			<form class="layui-form editor-form-node" id="transform-form">
+				<div class="layui-form-item">
+					<label class="layui-form-label">节点名称</label>
+					<div class="layui-input-block">
+						<input type="text" name="value" class="layui-input" value="{{=d.value}}">
+					</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">输入表达式</label>
+					<div class="layui-input-block" codemirror="source" data-value="${rows}" placeholder="对象或对象列表"></div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">输出变量</label>
+					<div class="layui-input-block">
+						<input type="text" name="resultName" class="layui-input" value="{{=d.data.object.resultName || 'result'}}">
+					</div>
+				</div>
+				<fieldset class="layui-elem-field layui-field-title"><legend>字段映射</legend></fieldset>
+				<table class="layui-table">
+					<thead>
+						<tr><th>来源字段</th><th>输出字段</th><th>类型</th><th>默认值</th><th>校验</th><th>操作</th></tr>
+					</thead>
+					<tbody id="transform-fields"></tbody>
+				</table>
+				<template id="transform-field-row">
+					<tr>
+						<td><input class="layui-input array" name="field-source" aria-label="来源字段"></td>
+						<td><input class="layui-input array" name="field-target" aria-label="输出字段" placeholder="沿用来源字段名"></td>
+						<td>
+							<select class="array" name="field-type" aria-label="类型">
+								<option value="original">原值</option>
+								<option value="string">文本</option>
+								<option value="number">数字</option>
+								<option value="boolean">布尔值</option>
+							</select>
+						</td>
+						<td><input class="layui-input array" name="field-default" aria-label="默认值"></td>
+						<td><select class="array" name="field-required" aria-label="校验"><option value="0">可空</option><option value="1">必填</option></select></td>
+						<td><button type="button" class="layui-btn layui-btn-primary layui-btn-sm transform-remove-field">删除</button></td>
+					</tr>
+				</template>
+				<button type="button" class="layui-btn layui-btn-primary layui-btn-sm transform-add-field">添加字段</button>
+				<fieldset class="layui-elem-field layui-field-title"><legend>列表处理</legend></fieldset>
+				<div class="layui-form-item">
+					<label class="layui-form-label">筛选条件</label>
+					<div class="layui-input-block" codemirror="filter" data-value="{{=d.data.object.filter}}" placeholder="使用 item 引用当前原始记录，返回布尔值"></div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">去重字段</label>
+					<div class="layui-input-block">
+						<input type="text" name="uniqueFields" class="layui-input" value="{{=d.data.object.uniqueFields}}" placeholder="填写输出字段名，多字段用逗号分隔">
+					</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">排序字段</label>
+					<div class="layui-input-block">
+						<input type="text" name="sortField" class="layui-input" value="{{=d.data.object.sortField}}" placeholder="填写输出字段名">
+					</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">排序方向</label>
+					<div class="layui-input-block">
+						<select name="sortOrder">
+							<option value="asc">升序</option>
+							<option value="desc" {{d.data.object.sortOrder == 'desc' ? 'selected' : ''}}>降序</option>
+						</select>
+					</div>
+				</div>
+			</form>
+			<fieldset class="layui-elem-field layui-field-title"><legend>节点试跑</legend></fieldset>
+			<div class="layui-form-item">
+				<label for="transform-sample" class="layui-form-label">样例变量</label>
+				<div class="layui-input-block">
+					<textarea id="transform-sample" class="layui-textarea" spellcheck="false">{"rows":[{"id":1,"name":"示例"}]}</textarea>
+				</div>
+			</div>
+			<div class="layui-form-item">
+				<button type="button" class="layui-btn transform-preview" data-transform-result>试跑当前节点</button>
+			</div>
+			<div class="transform-preview-result" role="status" aria-live="polite"></div>
+		</div>
+	</div>
+</div>

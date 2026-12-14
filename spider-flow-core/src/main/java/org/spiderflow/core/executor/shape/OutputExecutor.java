@@ -86,6 +86,9 @@ public class OutputExecutor implements ShapeExecutor, SpiderListener {
 				context.pause(node.getNodeId(),"common",outputName,value);
 				logger.debug("输出{}={}", outputName,value);
 			} catch (Exception e) {
+				if(databaseFlag){
+					throw new IllegalStateException("数据库字段「" + outputName + "」取值失败", e);
+				}
 				logger.error("输出{}出错，异常信息：{}", outputName,e);
 			}
 			output.addOutput(outputName, value);
@@ -94,12 +97,19 @@ public class OutputExecutor implements ShapeExecutor, SpiderListener {
 			}
 		}
 		if(databaseFlag){
+			String required = node.getStringJsonValue("requiredColumns", "");
+			for(String column : required.split("[,，]")){
+				column = column.trim();
+				if(!column.isEmpty() && NodeValues.empty(outputData.get(column))){
+					throw new IllegalArgumentException("入库必填字段为空：" + column);
+				}
+			}
 			String dsId = node.getStringJsonValue(DATASOURCE_ID);
 			String tableName = node.getStringJsonValue(TABLE_NAME);
 			if (StringUtils.isBlank(dsId)) {
-				logger.warn("数据源ID为空！");
+				throw new IllegalArgumentException("数据源ID为空");
 			} else if (StringUtils.isBlank(tableName)) {
-				logger.warn("表名为空！");
+				throw new IllegalArgumentException("表名为空");
 			} else {
 				outputDB(node, dsId, tableName, outputData);
 			}

@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.PostMapping;
 
 @RestController
 @RequestMapping("/task")
@@ -22,7 +23,24 @@ public class TaskController {
 
 	@RequestMapping("/list")
 	public IPage<Task> list(@RequestParam(name = "page", defaultValue = "1") Integer page, @RequestParam(name = "limit", defaultValue = "1") Integer size,String flowId){
-		return taskService.page(new Page<>(page,size),new QueryWrapper<Task>().eq("flow_id",flowId).last("order by isnull(end_time) desc,end_time desc"));
+		IPage<Task> tasks = taskService.page(new Page<>(page,size),new QueryWrapper<Task>().eq("flow_id",flowId).last("order by isnull(end_time) desc,end_time desc"));
+		for(Task task : tasks.getRecords()){
+			SpiderContext context = SpiderJob.getSpiderContext(task.getId());
+			if(context != null){
+				task.setExecution(context.control().state());
+			}
+		}
+		return tasks;
+	}
+
+	@PostMapping("/control")
+	public JsonBean<Boolean> control(@RequestParam Integer id, @RequestParam String action,
+			@RequestParam(required = false) String token) {
+		SpiderContext context = SpiderJob.getSpiderContext(id);
+		if(context == null || !context.isRunning() || !context.control().command(action, token)){
+			return new JsonBean<>(0, "任务状态已变化，请刷新后重试");
+		}
+		return new JsonBean<>(true);
 	}
 
 	/**

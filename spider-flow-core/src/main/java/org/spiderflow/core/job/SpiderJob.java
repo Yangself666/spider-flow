@@ -1,6 +1,7 @@
 package org.spiderflow.core.job;
 
 import org.apache.commons.lang3.time.DateFormatUtils;
+import org.quartz.DisallowConcurrentExecution;
 import org.quartz.JobDataMap;
 import org.quartz.JobExecutionContext;
 import org.slf4j.Logger;
@@ -18,7 +19,7 @@ import org.springframework.scheduling.quartz.QuartzJobBean;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 
 /**
@@ -27,6 +28,7 @@ import java.util.Map;
  * @author Administrator
  */
 @Component
+@DisallowConcurrentExecution
 public class SpiderJob extends QuartzJobBean {
 
 	@Autowired
@@ -38,7 +40,7 @@ public class SpiderJob extends QuartzJobBean {
 	@Autowired
 	private TaskService taskService;
 
-	private static Map<Integer, SpiderContext> contextMap = new HashMap<>();
+	private static final Map<Integer, SpiderContext> contextMap = new ConcurrentHashMap<>();
 
 	@Value("${spider.job.enable:true}")
 	private boolean spiderJobEnable;
@@ -81,6 +83,7 @@ public class SpiderJob extends QuartzJobBean {
 			contextMap.put(task.getId(), context);
 			logger.info("开始执行任务{}", spiderFlow.getName());
 			spider.run(spiderFlow, context);
+			logger.info("任务结果 {}", context.isRunning() || context.isCompletedByControl() ? "正常完成" : "手动终止");
 			logger.info("执行任务{}完毕，下次执行时间：{}", spiderFlow.getName(), nextExecuteTime == null ? null : DateFormatUtils.format(nextExecuteTime, "yyyy-MM-dd HH:mm:ss"));
 		} catch (Exception e) {
 			logger.error("执行任务{}出错", spiderFlow.getName(), e);

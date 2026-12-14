@@ -25,7 +25,7 @@ public class WebSocketEditorServer {
 
     public static Spider spider;
 
-    private SpiderWebSocketContext context;
+    private volatile SpiderWebSocketContext context;
 
     @OnMessage
     public void onMessage(String message, Session session) {
@@ -33,19 +33,31 @@ public class WebSocketEditorServer {
         String eventType = event.getString("eventType");
         boolean isDebug = "debug".equalsIgnoreCase(eventType);
         if ("test".equalsIgnoreCase(eventType) || isDebug) {
-            context = new SpiderWebSocketContext(session);
-            context.setDebug(isDebug);
-            context.setRunning(true);
+            if(context != null && context.isRunning()){
+                context.write(new WebSocketEvent<>("error", "已有运行中的任务"));
+                return;
+            }
+            SpiderWebSocketContext run = new SpiderWebSocketContext(session);
+            run.setDebug(isDebug);
+            context = run;
             new Thread(() -> {
-                String xml = event.getString("message");
-                if (xml != null) {
-                    spider.runWithTest(SpiderFlowUtils.loadXMLFromString(xml), context);
-                    context.write(new WebSocketEvent<>("finish", null));
-                } else {
-                    context.write(new WebSocketEvent<>("error", "xml不正确！"));
+                try {
+                    String xml = event.getString("message");
+                    if (xml == null) {
+                        throw new IllegalArgumentException("缺少流程 XML");
+                    }
+                    spider.runWithTest(SpiderFlowUtils.loadXMLFromString(xml), run);
+                } catch (RuntimeException e) {
+                    run.write(new WebSocketEvent<>("error", e.getMessage()));
+                } finally {
+                    run.setRunning(false);
+                    run.write(new WebSocketEvent<>("finish", null));
                 }
-                context.setRunning(false);
             }).start();
+        } else if ("control".equals(eventType) && context != null) {
+            if(!context.control().command(event.getString("action"), event.getString("token"))){
+                context.write(new WebSocketEvent<>("control", context.control().state()));
+            }
         } else if ("stop".equals(eventType) && context != null) {
             context.setRunning(false);
             context.stop();
@@ -56,7 +68,9 @@ public class WebSocketEditorServer {
 
     @OnClose
     public void onClose(Session session) {
-        context.setRunning(false);
-        context.stop();
+        if(context != null){
+            context.setRunning(false);
+            context.stop();
+        }
     }
 }

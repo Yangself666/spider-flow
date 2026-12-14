@@ -51,6 +51,16 @@
 					</div>
 				</div>
 			</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">执行方式</label>
+					<div class="layui-input-block">
+						<select name="loopMode" lay-filter="nodeOption">
+							<option value="default" {{d.data.object.loopMode == 'default' ? 'selected' : ''}}>按流程调度策略执行</option>
+							<option value="serial" {{d.data.object.loopMode == 'serial' ? 'selected' : ''}}>逐条执行 · 支持跳过和退出</option>
+						</select>
+					</div>
+				</div>
+				<div class="node-help">逐条执行会等本条下游全部处理完再开始下一条，适用于顺序采集。</div>
     	</form>
     </div>
   </div>

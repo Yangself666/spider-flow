@@ -56,6 +56,12 @@
     			<div class="layui-input-block" style="height:200px;" codemirror="sql" data-value="{{=d.data.object.sql}}"></div>
 				<div class="layui-form-mid layui-word-aux layui-input-block">列表参数示例 <code>WHERE content_id IN (#*${pageIds}#)</code></div>
     		</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">结果变量</label>
+					<div class="layui-input-block">
+						<input type="text" class="layui-input" name="resultName" value="{{=d.data.object.resultName || 'rs'}}" placeholder="">
+					</div>
+				</div>
     	</form>
     </div>
   </div>

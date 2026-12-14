@@ -101,6 +101,12 @@
 					</div>
 				</div>
 			</div>
+			<div class="layui-form-item databaseDiv" {{d.data.object['output-database'] == '1' ? '' : 'style="display: none;"'}}>
+				<label class="layui-form-label">入库必填列</label>
+				<div class="layui-input-block">
+					<input class="layui-input" name="requiredColumns" value="{{=d.data.object.requiredColumns}}" placeholder="按输出列名校验，例如 content_id,content_title,content_txt">
+				</div>
+			</div>
 			<table class="layui-table" id="spider-output" data-cell="{{=d.cell.id}}" data-keys="output-name,output-value"></table>
     		<hr>
     		<div class="layui-form-item">

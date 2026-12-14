@@ -2,9 +2,11 @@ package org.spiderflow.core.model;
 
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 
 import java.util.Date;
+import java.util.Map;
 
 @TableName("sp_task")
 public class Task {
@@ -17,6 +19,17 @@ public class Task {
 	private Date beginTime;
 
 	private Date endTime;
+
+	@TableField(exist = false)
+	private Map<String, Object> execution;
+
+	public Map<String, Object> getExecution() {
+		return execution;
+	}
+
+	public void setExecution(Map<String, Object> execution) {
+		this.execution = execution;
+	}
 
 	public Integer getId() {
 		return id;

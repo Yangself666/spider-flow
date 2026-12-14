@@ -7,7 +7,7 @@ import org.spiderflow.model.SpiderOutput;
 import java.util.*;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiConsumer;
 
 /**
  * 爬虫上下文
@@ -39,6 +39,40 @@ public class SpiderContext extends HashMap<String, Object>{
 	 * 爬虫是否运行中
 	 */
 	private volatile boolean running = true;
+
+	private final transient RunControl control = new RunControl(this::onControlChange);
+
+	public RunControl control() {
+		return control;
+	}
+
+	public boolean supportsInteraction() {
+		return false;
+	}
+
+	protected void onControlChange(Map<String, Object> state) {
+	}
+
+	private volatile RuntimeException failure;
+
+	private volatile boolean completedByControl;
+
+	public boolean isCompletedByControl() {
+		return completedByControl;
+	}
+
+	public void completeByControl() {
+		completedByControl = true;
+		setRunning(false);
+	}
+
+	public RuntimeException getFailure() {
+		return failure;
+	}
+
+	public void setFailure(RuntimeException failure) {
+		this.failure = failure;
+	}
 
 	/**
 	 * Future队列
@@ -81,6 +115,9 @@ public class SpiderContext extends HashMap<String, Object>{
 
 	public void setRunning(boolean running) {
 		this.running = running;
+		if(!running){
+			control.close();
+		}
 	}
 
 	public void addOutput(SpiderOutput output){
@@ -113,6 +150,13 @@ public class SpiderContext extends HashMap<String, Object>{
 
 	public boolean isDebug(){
 		return false;
+	}
+
+	public BiConsumer<Map<String, Object>, Throwable> beginNodeTrace(SpiderNode node, Map<String, Object> variables) {
+		return null;
+	}
+
+	public void traceEdge(SpiderNode from, SpiderNode to, String condition, String status, Throwable failure) {
 	}
 
 	public void pause(String nodeId,String event,String key,Object value){}

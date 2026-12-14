@@ -29,7 +29,14 @@ public class SpiderJobContext extends SpiderContext{
 		this.output = output;
 	}
 	
+	@Override
+	public boolean supportsInteraction() {
+		// 同步 REST 调用没有任务控制入口，失败直接返回调用方
+		return !output;
+	}
+
 	public void close(){
+		setRunning(false);
 		try {
 			this.outputstream.close();
 		} catch (Exception e) {

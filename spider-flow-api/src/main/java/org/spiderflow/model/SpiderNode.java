@@ -40,6 +40,9 @@ public class SpiderNode {
 	 */
 	private Map<String,String> condition = new HashMap<>();
 
+	// 按来源节点保存连线选择的分支名
+	private final Map<String,String> routes = new HashMap<>();
+
 	/**
 	 * 异常流转
 	 */
@@ -129,6 +132,14 @@ public class SpiderNode {
 	public void addNextNode(SpiderNode nextNode){
 		nextNode.prevNodes.add(this);
 		this.nextNodes.add(nextNode);
+	}
+
+	public void setRoute(String fromId, String route) {
+		routes.put(fromId, route);
+	}
+
+	public String getRoute(String fromId) {
+		return routes.getOrDefault(fromId, "");
 	}
 
 	public String getExceptionFlow(String fromNodeId) {

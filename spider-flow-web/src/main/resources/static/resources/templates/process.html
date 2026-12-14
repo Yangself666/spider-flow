@@ -21,6 +21,16 @@
     				</select>
     			</div>
     		</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">执行方式</label>
+					<div class="layui-input-block">
+						<select name="processMode" lay-filter="nodeOption">
+							<option value="default" {{d.data.object.processMode == 'default' ? 'selected' : ''}}>沿用流程调度</option>
+							<option value="scoped" {{d.data.object.processMode == 'scoped' ? 'selected' : ''}}>同步等待 · 支持结束子流程</option>
+						</select>
+					</div>
+				</div>
+				<div class="node-help">同步模式等待子流程结束，再以父流程的输入变量继续。</div>
     	</form>
     </div>
   </div>

@@ -1,0 +1,37 @@
+<div class="layui-tab layui-tab-fixed layui-tab-brief">
+	<ul class="layui-tab-title"><li class="layui-this">配置</li></ul>
+	<div class="layui-tab-content">
+		<div class="layui-tab-item layui-show">
+			<form class="layui-form editor-form-node">
+				<div class="layui-form-item">
+					<label class="layui-form-label">节点名称</label>
+					<div class="layui-input-block">
+						<input type="text" name="value" class="layui-input" value="{{=d.value}}">
+					</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">执行动作</label>
+					<div class="layui-input-block">
+						<select name="action" lay-filter="nodeOption">
+							<option value="branch" {{d.data.object.action == 'branch' ? 'selected' : ''}}>结束当前分支</option>
+							<option value="continue" {{d.data.object.action == 'continue' ? 'selected' : ''}}>跳过本条，继续下一条</option>
+							<option value="break" {{d.data.object.action == 'break' ? 'selected' : ''}}>结束当前循环</option>
+							<option value="finishPage" {{d.data.object.action == 'finishPage' ? 'selected' : ''}}>处理完本页后停止翻页</option>
+							<option value="endPage" {{d.data.object.action == 'endPage' ? 'selected' : ''}}>立即结束当前分页</option>
+							<option value="return" {{d.data.object.action == 'return' ? 'selected' : ''}}>结束当前子流程</option>
+							<option value="stop" {{d.data.object.action == 'stop' ? 'selected' : ''}}>正常结束整个任务</option>
+							<option value="fail" {{d.data.object.action == 'fail' ? 'selected' : ''}}>标记整个任务失败</option>
+						</select>
+					</div>
+				</div>
+				<div class="layui-form-item">
+					<label class="layui-form-label">原因说明</label>
+					<div class="layui-input-block">
+						<input type="text" class="layui-input" name="reason" value="{{=d.data.object.reason}}" placeholder="可选，支持表达式">
+					</div>
+				</div>
+				<div class="node-help">本节点结束当前路径。循环动作作用于最近的逐条循环，子流程退出需要同步模式。分页结束后仍执行“分页结束后”连线。</div>
+			</form>
+		</div>
+	</div>
+</div>

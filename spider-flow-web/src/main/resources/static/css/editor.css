@@ -17,19 +17,18 @@ html,body{
 }
 .main-container .sidebar-container{
 	position: absolute;
-	width : 46px;
+	width : 142px;
 	left : 0px;
 	top : 30px;
 	bottom:200px;
 	max-height: 100%;
 	overflow: auto;
-	background: #F6F6F6;
+	background: #f8fafc;
+	border-right: 1px solid #e2e8f0;
+	box-sizing: border-box;
 	z-index: 1;
 	border-radius: 2px;
 	overflow-x: hidden;
-	writing-mode: vertical-lr;
-	-webkit-writing-mode: vertical-lr;
-	-ms-writing-mode: vertical-lr;
 }
 .main-container .sidebar-container::-webkit-scrollbar {
  	width: 3px;
@@ -66,8 +65,8 @@ html,body{
 }
 .editor-container,.xml-container{
 	position: absolute;
-	left : 38px;
-	width : 100%;
+	left : 142px;
+	width : calc(100% - 142px);
 	top : 30px;
 	bottom : 200px;
 	background-image: linear-gradient(90deg, rgba(153, 153, 153, 0.3) 1px, rgba(0, 0, 0, 0) 1px),linear-gradient(rgba(153, 153, 153, 0.3) 1px, rgba(0, 0, 0, 0) 1px);
@@ -570,23 +569,44 @@ html,body{
 	padding : 2px;
 }
 .layer-test .layui-layer-btn{
+	display:flex;
+	align-items:center;
+	justify-content:flex-end;
+	gap:8px;
 	padding-top:2px !important;
 	margin-top:-5px;
 }
 .layer-test .layui-layer-btn .layui-inline{
+	flex:1 1 180px;
+	min-width:0;
+	max-width:200px;
 	margin-top:5px;
 }
 .layer-test .layui-layer-btn .layui-inline input{
 	font-size:12px;
 	height : 26px;
 }
-.layer-test .layui-layer-btn a{
+.layer-test .layui-layer-btn a,
+.layer-test .layui-layer-btn .trace-button{
+	flex:none;
+	box-sizing:content-box;
 	height: 24px;
 	line-height: 24px;
-	margin: 5px 5px 0;
+	margin: 5px 0 0;
 	padding: 0px 10px;
 	font-size:12px;
 }
+.layer-test .trace-button{
+	border:1px solid #dedede;
+	border-radius:2px;
+	background:#fff;
+	color:#333;
+	font-family:inherit;
+	font-weight:400;
+	cursor:pointer;
+}
+.layer-test .trace-button:hover{opacity:.9}
+.layer-test .trace-button:active{opacity:.8}
 .layer-test .layui-layer-max{
 	display: none;
 }
@@ -636,12 +656,10 @@ html,body{
 
 .main-container.right .sidebar-container{
 	bottom: 0px!important;
-	width: 50px!important;
 }
 .main-container.right .editor-container{
 	right:40%;
 	bottom:0px!important;
-	left:38px!important;
 }
 .main-container.right .properties-container{
 	right: 0px;
@@ -706,3 +724,102 @@ pre.message-value {
 	min-height: 0;
 	overflow: auto;
 }
+
+.execution-trace {
+	padding: 12px 16px;
+}
+.execution-trace-filters {
+	display: grid;
+	grid-template-columns: 110px 1fr;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+.execution-trace-list {
+	max-height: 175px;
+	overflow: auto;
+}
+.execution-trace-list button {
+	margin-bottom: 4px;
+	text-align: left;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.execution-trace-list button[aria-pressed="true"] {
+	border-color: #1e9fff;
+}
+.execution-trace-detail {
+	padding-top: 8px;
+	overflow: auto;
+}
+
+.sidebar-container input[type=search]{
+	position: sticky;
+	top: 4px;
+	width: calc(100% - 12px);
+	margin: 4px 6px;
+	padding: 6px 8px;
+	border: 1px solid #dce3ec;
+	border-radius: 4px;
+	background: white;
+}
+.sidebar-container summary{
+	padding: 7px 10px;
+	font-size: 12px;
+	color: #52657a;
+	cursor: pointer;
+}
+.sidebar-container .shape-item{
+	cursor: grab;
+	user-select: none;
+	display: flex;
+	align-items: center;
+	margin: 0 5px;
+	border-radius: 4px;
+	color: #25374a;
+	font-size: 13px;
+}
+.sidebar-container .shape-item:hover{background:#e6effb}
+.main-container .sidebar-container .shape-item img{
+	width: 24px;
+	height: 24px;
+	padding: 4px;
+	cursor: grab;
+}
+.node-help{color:#52657a; line-height:1.7; margin:6px 12px 12px}
+.branch-rule{
+	display:grid;
+	grid-template-columns: 1fr 2fr 130px 1.5fr 56px;
+	gap:6px;
+	align-items:center;
+	margin-bottom:8px;
+}
+.branch-rule > *{min-width:0}
+.right .branch-rule{grid-template-columns:1fr 1fr}
+
+.extract-panel{padding:0 10px 12px}
+.extract-header,.extract-main,.extract-extra,.extract-actions,.extract-panel label{
+	display:flex;
+	align-items:center;
+	gap:8px;
+	flex-wrap:wrap;
+}
+.extract-panel label{flex-wrap:nowrap;white-space:nowrap}
+.extract-header label{flex:1 1 245px}
+.extract-panel label input{min-width:0}
+.extract-rule{padding:8px 0;border-bottom:1px solid #e2e8f0}
+.extract-main > input.layui-input,.extract-main > div,.extract-main > label,
+.extract-extra > input.layui-input,.extract-extra > div{flex:1 1 118px;min-width:0}
+.extract-main > input.layui-input[name=rule]{flex:3 1 195px}
+.extract-main > .extract-actions{flex:0 0 auto;gap:4px}
+.extract-actions .layui-btn + .layui-btn{margin-left:0}
+.extract-extra{padding:8px;margin-top:6px;background:#f5f8fb}
+.extract-extra > div{flex-basis:155px}
+.extract-sample summary{cursor:pointer;color:#1674b8;padding:6px 0}
+.extract-sample textarea{margin:6px 0}
+.extract-result{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.layer-test .task-controls{display:flex;gap:5px;margin-top:5px}
+.layer-test .task-controls:empty{display:none}
+.layer-test .task-controls button.layui-btn{height:26px;line-height:24px;padding:0 8px;margin:0}
+.layer-test .task-controls [data-action=retry]{color:#b45309;border-color:#e4ae78}
+.layer-test .layui-layer-btn .layui-inline{flex-shrink:1}

@@ -6,12 +6,14 @@
 	<link rel="stylesheet" href="js/layui/css/layui.css" />
 	<link rel="stylesheet" href="css/layui-blue.css" />
 	<script type="text/javascript" src="js/layui/layui.all.js" ></script>
+	<script type="text/javascript" src="js/task-control.js"></script>
 	<script type="text/javascript" src="js/common.js" ></script>
 </head>
 <body style="padding:5px;">
 <table class="layui-table" id="table" lay-filter="table"></table>
 <script>
 	var $ = layui.$;
+	var refresh;
 	var $table = layui.table.render({
 		id : 'table',
 		elem : '#table',
@@ -23,6 +25,24 @@
 				code : 0,
 				data : resp.records,
 				count : resp.total
+			}
+		},
+		done : function(resp){
+			clearTimeout(refresh);
+			var active = false;
+			resp.data.forEach(function(task){
+				if(!task.execution){ return; }
+				active = true;
+				var state = task.execution;
+				$('#state-'+task.id).text(taskStateText(state)).attr('title',state.message || '');
+				renderTaskControl($('#controls-'+task.id),state,function(action,token){
+					$.post('task/control',{id:task.id,action:action,token:token},function(result){
+						if(result.code != 1){ layui.layer.msg('任务状态已变化'); }
+					}).fail(function(){ layui.layer.msg('任务操作失败'); }).always(function(){ $table.reload(); });
+				});
+			});
+			if(active){
+				refresh = setTimeout(function(){ $table.reload(); },4000);
 			}
 		},
 		cols : [[{
@@ -39,8 +59,14 @@
 			field : 'endTime',
 			align : 'center'
 		},{
+			title : '执行状态',
+			minWidth : 165,
+			templet : function(d){
+				return '<span id="state-' + d.id + '">' + (d.endTime ? '已结束' : '等待执行') + '</span>';
+			}
+		},{
 			title : '操作',
-			width : 200,
+			width : 360,
 			align : 'center',
 			templet : '#buttons'
 		}]]
@@ -94,6 +120,7 @@
 	})
 </script>
 <script type="text/html" id="buttons">
+	<span id="controls-{{d.id}}"></span>
 	{{# if(!d.endTime){ }}
 		<a class="layui-btn layui-btn-sm btn-stop" data-id="{{d.id}}">停止</a>
 	{{# } }}

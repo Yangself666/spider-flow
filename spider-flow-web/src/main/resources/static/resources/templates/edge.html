@@ -5,21 +5,24 @@
   <div class="layui-tab-content">
     <div class="layui-tab-item layui-show">
     	<form class="layui-form editor-form-node">
+			{{# if(d.cell.source && d.cell.source.data && d.cell.source.data.get('shape') == 'branch'){ }}
+				<div class="node-help">选择命中的分支。默认分支在所有规则均未命中时执行，流转条件是额外限制。</div>
+			{{# } }}
 			<div class="layui-row">
 				<div class="layui-col-md4">
 					<div class="layui-form-item">
-						<label class="layui-form-label">节点名称</label>
+						<label class="layui-form-label">连线名称</label>
 						<div class="layui-input-block">
-							<input type="text" name="value" placeholder="请输入节点名称" value="{{=d.value}}" autocomplete="off" class="layui-input">
+							<input type="text" name="value" placeholder="请输入连线名称" value="{{=d.value}}" autocomplete="off" class="layui-input">
 						</div>
 					</div>
 				</div>
 				<div class="layui-col-md4">
 					<div class="layui-form-item">
-						<label class="layui-form-label">流转特性</label>
+						<label class="layui-form-label">异常条件</label>
 						<div class="layui-input-block">
 							<select name="exception-flow" lay-filter="exceptionFlow">
-								<option value="0">直接流转</option>
+								<option value="0">无论是否异常</option>
 								<option value="1" {{d.data.object['exception-flow'] == '1' ? 'selected' : ''}}>当出现异常流转</option>
 								<option value="2" {{d.data.object['exception-flow'] == '2' ? 'selected' : ''}}>未出现异常流转</option>
 							</select>
@@ -28,7 +31,7 @@
 				</div>
 				<div class="layui-col-md4">
 					<div class="layui-form-item">
-						<label class="layui-form-label">流转特性</label>
+						<label class="layui-form-label">变量传递</label>
 						<div class="layui-input-block">
 							<input type="checkbox" title="传递变量" value="transmit-variable" lay-skin="primary" {{d.data.object['transmit-variable'] == '0' ? '' : 'checked'}}/>
 						</div>
