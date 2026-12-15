@@ -31,9 +31,9 @@ import java.util.*;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 
 /**
  * 爬虫的核心类
@@ -89,6 +89,10 @@ public class Spider {
 	}
 
 	public void runWithTest(SpiderNode root, SpiderContext context) {
+		runWithTest(root, context, null, new HashMap<>());
+	}
+
+	public void runWithTest(SpiderNode root, SpiderContext context, SpiderNode entry, Map<String, Object> input) {
 		//将上下文存到ThreadLocal里，以便后续使用
 		SpiderContextHolder.set(context);
 		//死循环检测的计数器（死循环检测只在测试时有效）
@@ -97,7 +101,7 @@ public class Spider {
 		context.put(ATOMIC_DEAD_CYCLE, executeCount);
 		//执行根节点
 		try {
-			executeRoot(root, context, new HashMap<>());
+			executeRoot(root, context, input, entry);
 		} finally {
 			SpiderContextHolder.remove();
 		}
@@ -113,6 +117,10 @@ public class Spider {
 	 * 执行根节点
 	 */
 	private void executeRoot(SpiderNode root, SpiderContext context, Map<String, Object> variables) {
+		executeRoot(root, context, variables, null);
+	}
+
+	private void executeRoot(SpiderNode root, SpiderContext context, Map<String, Object> variables, SpiderNode entry) {
 		//获取当前流程执行线程数
 		int nThreads = NumberUtils.toInt(root.getStringJsonValue(ShapeExecutor.THREAD_COUNT), defaultThreads);
 		String strategy = root.getStringJsonValue("submit-strategy");
@@ -127,83 +135,95 @@ public class Spider {
 		}else{
 			submitStrategy = new RandomThreadSubmitStrategy();
 		}
-		//创建子线程池，采用一父多子的线程池,子线程数不能超过总线程数（超过时进入队列等待）,+1是因为会占用一个线程用来调度执行下一级
-		SubThreadPoolExecutor pool = executorInstance.createSubThreadPoolExecutor(Math.max(nThreads,1) + 1,submitStrategy);
+		int window = context.isTargetedTest() ? 1 : Math.max(1, Math.min(nThreads, totalThreads));
+		SubThreadPoolExecutor pool = executorInstance.createSubThreadPoolExecutor(window,submitStrategy);
 		context.setRootNode(root);
 		context.setThreadPool(pool);
-		//触发监听器
-		if (listeners != null) {
+		if(listeners != null){
 			listeners.forEach(listener -> listener.beforeStart(context));
 		}
 		Comparator<SpiderNode> comparator = submitStrategy.comparator();
-		//启动一个线程开始执行任务,并监听其结束并执行下一级
-		Future<?> f = pool.submitAsync(TtlRunnable.get(() -> {
-			try {
-				//执行具体节点
-				Spider.this.executeNode(null, root, context, variables);
-				Queue<Future<?>> queue = context.getFutureQueue();
-				//循环从队列中获取Future,直到队列为空结束,当任务完成时，则执行下一级
-				while (!queue.isEmpty()) {
-					try {
-						context.control().awaitReady();
-						//TODO 这里应该是取出最先执行完毕的任务
-						Optional<Future<?>> max = queue.stream().filter(Future::isDone).max((o1, o2) -> {
-							try {
-								return comparator.compare(((SpiderTask) o1.get()).node, ((SpiderTask) o2.get()).node);
-							} catch (InterruptedException | ExecutionException e) {
-							}
-							return 0;
-
-						});
-						if (max.isPresent()) {	//判断任务是否完成
-							queue.remove(max.get());
-							if (context.isRunning()) {	//检测是否运行中(当在页面中点击"停止"时,此值为false,其余为true)
-								SpiderTask task = (SpiderTask) max.get().get();
-								task.node.decrement();	//任务执行完毕,计数器减一(该计数器是给Join节点使用)
-								if(task.skipped){
-									continue;
-								}
-								if (task.variables.get("ex") instanceof Throwable || task.executor.allowExecuteNext(task.node, context, task.variables)) {	//判断是否允许执行下一级
-									logger.debug("执行节点[{}:{}]完毕", task.node.getNodeName(), task.node.getNodeId());
-									//执行下一级
-									boolean scheduled = Spider.this.executeNextNodes(task.node, context, task.variables);
-									if(!scheduled && task.variables.get("ex") instanceof Throwable error){
-										fail(context, task.node, error);
-									}
-								} else {
-									logger.debug("执行节点[{}:{}]完毕，忽略执行下一节点", task.node.getNodeName(), task.node.getNodeId());
-								}
+		Queue<Future<?>> queue = context.getFutureQueue();
+		Deque<BooleanSupplier> loops = context.pendingLoops();
+		try {
+			if(entry == null){
+				executeNode(null, root, context, variables);
+			}else{
+				// 快照已经包含当前行和下标，重放时不再展开目标节点的循环
+				ShapeExecutor executor = ExecutorsUtils.get(entry.getStringJsonValue("shape"));
+				if(executor == null){
+					throw new IllegalArgumentException("当前节点没有可用的执行器");
+				}
+				submit(new SpiderTask(entry, new HashMap<>(variables), executor), context, null);
+			}
+			while(!queue.isEmpty() || context.isRunning() && (!loops.isEmpty() || !context.joinCache().isEmpty())){
+				try {
+					if(context.control().awaitReady()){
+						releaseJoins(context, null);
+						fillLoops(loops, queue, window, context);
+					}
+					if(queue.isEmpty()){
+						if(context.isRunning() && !context.joinCache().isEmpty()){
+							throw new IllegalStateException("汇合节点相互等待，请检查流程连线");
+						}
+						break;
+					}
+					pool.awaitCompletion(queue);
+					Future<?> selected = null;
+					SpiderTask task = null;
+					for(Future<?> future : queue){
+						if(future.isDone()){
+							SpiderTask candidate = (SpiderTask) future.get();
+							if(task == null || comparator.compare(task.node, candidate.node) <= 0){
+								selected = future;
+								task = candidate;
 							}
 						}
-						//睡眠1ms,让出cpu
-						Thread.sleep(1);
-					} catch (InterruptedException ignored) {
-					} catch (Throwable t){
-						logger.error("流程调度失败",t);
-						fail(context, root, t);
 					}
-				}
-				//等待线程池结束
-				pool.awaitTermination();
-			} finally {
-				//触发监听器
-				if (listeners != null) {
-					listeners.forEach(listener -> listener.afterEnd(context));
+					if(selected == null){
+						continue;
+					}
+					queue.remove(selected);
+					task.node.decrement();
+					if(!context.isRunning() || task.skipped){
+						continue;
+					}
+					if(task.variables.get("ex") instanceof Throwable || task.executor.allowExecuteNext(task.node, context, task.variables)){
+						boolean scheduled = executeNextNodes(task.node, context, task.variables);
+						if(!scheduled && task.variables.get("ex") instanceof Throwable error){
+							fail(context, task.node, error);
+						}
+					}
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+					fail(context, root, e);
+					break;
+				} catch (ExecutionException | RuntimeException e) {
+					fail(context, root, e);
+					break;
 				}
 			}
-		}), null, root);
-		try {
-			f.get();	//阻塞等待所有任务执行完毕
-			if(context.getFailure() != null){
-				throw context.getFailure();
+		} finally {
+			pool.awaitTermination();
+			context.joinCache().clear();
+			loops.clear();
+			queue.clear();
+			if(listeners != null){
+				listeners.forEach(listener -> listener.afterEnd(context));
 			}
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			context.setRunning(false);
-			context.stop();
-			throw new IllegalStateException("任务等待被中断", e);
-		} catch (ExecutionException e) {
-			throw new IllegalStateException("任务调度失败", e.getCause());
+		}
+		if(context.getFailure() != null){
+			throw context.getFailure();
+		}
+	}
+
+	// 等下游腾出位置再取下一条，嵌套循环优先消费内层
+	private void fillLoops(Deque<BooleanSupplier> loops, Queue<?> queue, int window, SpiderContext context){
+		while(context.isRunning() && queue.size() < window && !loops.isEmpty()){
+			BooleanSupplier cursor = loops.removeFirst();
+			if(cursor.getAsBoolean()){
+				loops.addFirst(cursor);
+			}
 		}
 	}
 
@@ -250,10 +270,22 @@ public class Spider {
 			start.run();
 			scope.started = true;
 			IllegalStateException firstFailure = null;
-			while(context.isRunning() && !scope.stopped && !scope.tasks.isEmpty()){
+			while(context.isRunning() && !scope.stopped && (!scope.tasks.isEmpty() || !scope.loops.isEmpty() || !scope.joinCache.isEmpty())){
+				if(firstFailure == null){
+					releaseJoins(context, scope);
+				}else{
+					scope.joinCache.clear();
+				}
+				if(scope.tasks.isEmpty() && scope.loops.isEmpty()){
+					if(!scope.joinCache.isEmpty()){
+						throw new IllegalStateException("汇合节点相互等待，请检查流程连线");
+					}
+					break;
+				}
+				fillLoops(scope.loops, scope.tasks, 1, context);
 				SpiderTask task = scope.tasks.removeFirst();
 				task.runnable.run();
-				scope.pending.compute(task.node, (key, count) -> count == 1 ? null : count - 1);
+				decrement(task.node, scope);
 				if(!context.isRunning() || scope.stopped){
 					break;
 				}
@@ -265,9 +297,8 @@ public class Spider {
 				}
 				if(task.variables.get("ex") instanceof Throwable failure){
 					// 与普通调度使用同一套连线判定，未命中任何处理路径时保留原始异常
-					int before = scope.tasks.size();
-					executeNextNodes(task.node, context, task.variables);
-					if(scope.tasks.size() == before && firstFailure == null){
+					boolean scheduled = executeNextNodes(task.node, context, task.variables);
+					if(!scheduled && firstFailure == null){
 						firstFailure = new IllegalStateException("处理节点「" + task.node.getNodeName() + "」失败", failure);
 					}
 					continue;
@@ -355,14 +386,30 @@ public class Spider {
 		page.hasNext = hasNext;
 	}
 
-	public static Map<String, Map<String, Object>> pageJoinCache() {
-		LocalExecution page = LOCAL_EXECUTION.get();
-		return page == null ? null : page.joinCache;
+	public static void deferJoin(SpiderContext context, SpiderNode node, Map<String, Object> variables){
+		LocalExecution scope = LOCAL_EXECUTION.get();
+		var waiting = scope == null ? context.joinCache() : scope.joinCache;
+		waiting.computeIfAbsent(node, key -> new HashMap<>()).putAll(variables);
 	}
 
-	public static boolean isNodeDone(SpiderNode node) {
-		LocalExecution page = LOCAL_EXECUTION.get();
-		return page == null ? node.isDone() : node.isDone(page.pending::containsKey);
+	// 末条记录可能被过滤或跳过，不能只在到达汇合节点时检查上游
+	private void releaseJoins(SpiderContext context, LocalExecution scope){
+		var waiting = scope == null ? context.joinCache() : scope.joinCache;
+		while(!waiting.isEmpty() && context.isRunning() && (scope == null || !scope.stopped)){
+			SpiderNode ready = null;
+			for(SpiderNode join : waiting.keySet()){
+				// 上游尚未放行的汇合节点也属于待处理任务
+				if(join.isDone(node -> (scope == null ? node.pending() : scope.pending.containsKey(node))
+						|| node != join && waiting.containsKey(node))){
+					ready = join;
+					break;
+				}
+			}
+			if(ready == null){
+				return;
+			}
+			executeNextNodes(ready, context, waiting.remove(ready));
+		}
 	}
 
 	/**
@@ -373,6 +420,9 @@ public class Spider {
 		List<SpiderNode> nextNodes = node.getNextNodes();
 		if (nextNodes != null) {
 			for (SpiderNode nextNode : nextNodes) {
+				if(!context.isRunning() || !context.includeTestNode(nextNode)){
+					continue;
+				}
 				if("pagination".equals(node.getStringJsonValue("shape"))){
 					LocalExecution page = LOCAL_EXECUTION.get();
 					boolean pageEntry = page != null && page.entry == node && !page.started;
@@ -422,96 +472,90 @@ public class Spider {
 			fail(context, node, failure);
 			return false;
 		}
-		int loopCount = 1;	//循环次数默认为1,如果节点有循环属性且填了循环次数/集合,则取出循环次数
-		int loopStart = 0;	//循环起始位置
-		int loopEnd = 1;	//循环结束位置
-		String loopCountStr = executor instanceof LoopExecutor && LoopExecutor.serial(node)
+		String expression = executor instanceof LoopExecutor && LoopExecutor.serial(node)
 				? null : node.getStringJsonValue(ShapeExecutor.LOOP_COUNT);
-		Object loopArray = null;
-		boolean isLoop = false;
-		if (isLoop = StringUtils.isNotBlank(loopCountStr)) {
-			try {
-				loopArray = ExpressionUtils.execute(loopCountStr, variables);
-				if(loopArray == null){
-					loopCount = 0;
-				}else if(loopArray instanceof Collection){
-					loopCount = ((Collection)loopArray).size();
-					loopArray = ((Collection)loopArray).toArray();
-				}else if(loopArray.getClass().isArray()){
-					loopCount = Array.getLength(loopArray);
-				}else{
-					loopCount = NumberUtils.toInt(loopArray.toString(),0);
-					loopArray = null;
-				}
-				loopEnd = loopCount;
-				if(loopCount > 0){
-					loopStart = Math.max(NumberUtils.toInt(node.getStringJsonValue(LoopExecutor.LOOP_START), 0),0);
-					int end = NumberUtils.toInt(node.getStringJsonValue(LoopExecutor.LOOP_END), -1);
-					if(end >=0){
-						loopEnd = Math.min(end,loopEnd);
-					}else{
-						loopEnd = Math.max(loopEnd + end + 1,0);
-					}
-				}
-				logger.info("获取循环次数{}={}", loopCountStr, loopCount);
-			} catch (Throwable t) {
-				tracePreparationFailure(node, context, variables, t);
-				if(page != null){
-					throw new IllegalStateException("获取循环次数失败", t);
-				}
-				fail(context, node, t);
+		Map<String, Object> input = new HashMap<>();
+		if(fromNode == null || node.isTransmitVariable(fromNode.getNodeId())){
+			input.putAll(variables);
+		}
+		if(StringUtils.isBlank(expression)){
+			submit(new SpiderTask(node, input, executor), context, page);
+			return true;
+		}
+		try {
+			Object source = ExpressionUtils.execute(expression, variables);
+			if(source == null){
 				return false;
 			}
-		}
-		if (loopCount > 0) {
-			//获取循环下标的变量名称
-			String loopVariableName = node.getStringJsonValue(ShapeExecutor.LOOP_VARIABLE_NAME);
-			String loopItem = node.getStringJsonValue(LoopExecutor.LOOP_ITEM,"item");
-			List<SpiderTask> tasks = new ArrayList<>();
-			for (int i = loopStart; i < loopEnd; i++) {
-				if (context.isRunning()) {
-					if(page == null){
-						node.increment();
-					}else{
-						page.pending.merge(node, 1, Integer::sum);
+			Collection<?> collection = source instanceof Collection<?> values ? values : null;
+			boolean array = source.getClass().isArray();
+			int size = collection != null ? collection.size() : array ? Array.getLength(source) : NumberUtils.toInt(source.toString(), 0);
+			int start = Math.max(NumberUtils.toInt(node.getStringJsonValue(LoopExecutor.LOOP_START), 0), 0);
+			int end = LoopExecutor.endIndex(node, size, start, context);
+			if(start >= end){
+				return false;
+			}
+			Object[] items = LoopExecutor.selectedItems(source, start, end);
+			String index = node.getStringJsonValue(ShapeExecutor.LOOP_VARIABLE_NAME);
+			String item = node.getStringJsonValue(LoopExecutor.LOOP_ITEM, "item");
+			// 游标持有一个待执行计数，避免汇合节点在下一条尚未创建时提前放行
+			increment(node, page);
+			Deque<BooleanSupplier> loops = page == null ? context.pendingLoops() : page.loops;
+			loops.addFirst(new BooleanSupplier(){
+				int next = start;
+
+				@Override
+				public boolean getAsBoolean(){
+					int i = next++;
+					Map<String, Object> row = new HashMap<>(input);
+					if(StringUtils.isNotBlank(index)){
+						row.put(index, i);
 					}
-					Map<String, Object> nVariables = new HashMap<>();
-					// 判断是否需要传递变量
-					if(fromNode == null || node.isTransmitVariable(fromNode.getNodeId())){
-						nVariables.putAll(variables);
+					row.put(item, items == null ? i : items[i - start]);
+					SpiderTask task = new SpiderTask(node, row, executor);
+					task.row = i + 1;
+					submit(task, context, page);
+					if(next == end){
+						decrement(node, page);
 					}
-					if(isLoop){
-						// 存入下标变量
-						if (!StringUtils.isBlank(loopVariableName)) {
-							nVariables.put(loopVariableName, i);
-						}
-						// 存入item
-						nVariables.put(loopItem,loopArray == null ? i : Array.get(loopArray, i));
-					}
-					SpiderTask task = new SpiderTask(node, nVariables, executor);
-					task.row = isLoop ? i + 1 : null;
-					task.runnable = TtlRunnable.get(() -> runTask(task, context));
-					tasks.add(task);
+					return next < end;
 				}
-			}
-			if(page != null){
-				page.tasks.addAll(tasks);
-				return !tasks.isEmpty();
-			}
-			LinkedBlockingQueue<Future<?>> futureQueue = context.getFutureQueue();
-			for (SpiderTask task : tasks) {
-				if(executor.isThread()){	//判断节点是否是异步运行
-					//提交任务至线程池中,并将Future添加到队列末尾
-					futureQueue.add(context.getThreadPool().submitAsync(task.runnable, task, node));
-				}else{
-					FutureTask<SpiderTask> futureTask = new FutureTask<>(task.runnable, task);
-					futureTask.run();
-					futureQueue.add(futureTask);
-				}
-			}
-			return !tasks.isEmpty();
+			});
+			return true;
+		} catch (RuntimeException error) {
+			tracePreparationFailure(node, context, variables, error);
+			throw new IllegalStateException("获取循环数据失败：" + node.getNodeName(), error);
 		}
-		return false;
+	}
+
+	private void increment(SpiderNode node, LocalExecution page){
+		if(page == null){
+			node.increment();
+		}else{
+			page.pending.merge(node, 1, Integer::sum);
+		}
+	}
+
+	private void decrement(SpiderNode node, LocalExecution page){
+		if(page == null){
+			node.decrement();
+		}else{
+			page.pending.compute(node, (key, count) -> count == 1 ? null : count - 1);
+		}
+	}
+
+	private void submit(SpiderTask task, SpiderContext context, LocalExecution page){
+		increment(task.node, page);
+		task.runnable = TtlRunnable.get(() -> runTask(task, context));
+		if(page != null){
+			page.tasks.addLast(task);
+		}else if(task.executor.isThread()){
+			context.getFutureQueue().add(context.getThreadPool().submitAsync(task.runnable, task, task.node));
+		}else{
+			FutureTask<SpiderTask> future = new FutureTask<>(task.runnable, task);
+			future.run();
+			context.getFutureQueue().add(future);
+		}
 	}
 
 	private void fail(SpiderContext context, SpiderNode node, Throwable error) {
@@ -546,6 +590,10 @@ public class Spider {
 		}
 		boolean interactive = "pause".equals(policy) || "retryPause".equals(policy);
 		int retries = "retryPause".equals(policy) ? Math.max(0, NumberUtils.toInt(root.getStringJsonValue("failureRetries"), 3)) : 0;
+		// 请求节点配置了独立重试时沿用其条件和间隔，耗尽后直接进入人工处理
+		if("request".equals(shape) && NumberUtils.toInt(node.getStringJsonValue("retryCount"), 0) > 0){
+			retries = 0;
+		}
 		int delay = Math.max(0, NumberUtils.toInt(root.getStringJsonValue("failureDelay"), 5000));
 		Map<String, Object> input = interactive ? new HashMap<>(task.variables) : null;
 		LocalExecution scope = LOCAL_EXECUTION.get();
@@ -679,7 +727,7 @@ public class Spider {
 		} catch (Exception e) {
 			context.traceEdge(fromNode, node, description, "error", e);
 			// 上游失败时，依赖成功结果的条件可能无法计算，继续检查其余异常连线
-			if(!hasException && LOCAL_EXECUTION.get() != null){
+			if(!hasException){
 				throw new IllegalStateException("判断连线条件失败：" + condition, e);
 			}
 			logger.error("判断{}出错,异常信息：{}", condition, e);
@@ -696,9 +744,10 @@ public class Spider {
 		boolean stopped;
 		boolean continueLoop;
 		boolean finishPage;
+		final Deque<BooleanSupplier> loops = new ArrayDeque<>();
 		final Deque<SpiderTask> tasks = new ArrayDeque<>();
 		final Map<SpiderNode, Integer> pending = new IdentityHashMap<>();
-		final Map<String, Map<String, Object>> joinCache = new HashMap<>();
+		final Map<SpiderNode, Map<String, Object>> joinCache = new LinkedHashMap<>();
 		boolean started;
 		Boolean hasNext;
 

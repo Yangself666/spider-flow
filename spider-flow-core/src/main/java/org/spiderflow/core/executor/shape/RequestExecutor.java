@@ -532,16 +532,23 @@ public class RequestExecutor implements ShapeExecutor,Grammerable, SpiderListene
 	}
 
 	private BloomFilter<String> createBloomFilter(SpiderContext context){
+		// 同一次运行的并发请求共用一份过滤器，编辑器测试只使用内存
+		synchronized(context){
+			return loadBloomFilter(context);
+		}
+	}
+
+	private BloomFilter<String> loadBloomFilter(SpiderContext context){
 		BloomFilter<String> filter = context.get(BLOOM_FILTER_KEY);
 		if(filter == null){
 			Funnel<CharSequence> funnel = Funnels.stringFunnel(Charset.forName("UTF-8"));
 			String fileName = context.getFlowId() + File.separator + "url.bf";
 			File file = new File(workspcace,fileName);
-			if(file.exists()){
+			if(!context.isEditorTest() && StringUtils.isNotBlank(context.getFlowId()) && file.exists()){
 				try(FileInputStream fis = new FileInputStream(file)){
 					filter = BloomFilter.readFrom(fis,funnel);
 				} catch (IOException e) {
-					logger.error("读取布隆过滤器出错",e);
+					throw new UncheckedIOException("读取 URL 去重记录失败", e);
 				}
 
 			}else{
@@ -554,6 +561,10 @@ public class RequestExecutor implements ShapeExecutor,Grammerable, SpiderListene
 
 	@Override
 	public void afterEnd(SpiderContext context) {
+		if(context.isEditorTest() || StringUtils.isBlank(context.getFlowId())){
+			context.remove(BLOOM_FILTER_KEY);
+			return;
+		}
 		BloomFilter<String> filter = context.get(BLOOM_FILTER_KEY);
 		if(filter != null){
 			File file = new File(workspcace,context.getFlowId() + File.separator + "url.bf");

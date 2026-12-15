@@ -28,6 +28,35 @@ public class LoopExecutor implements ShapeExecutor {
 		return "serial".equals(node.getStringJsonValue("loopMode"));
 	}
 
+	public static int endIndex(SpiderNode node, int size, int start, SpiderContext context){
+		int end = NumberUtils.toInt(node.getStringJsonValue(LOOP_END), -1);
+		end = end < 0 ? size + end + 1 : Math.min(end, size);
+		int limit = context.testRowLimit();
+		return limit > 0 && end - start > limit ? start + limit : end;
+	}
+
+	// 固定本次选择的元素顺序，避免下游排序或增删集合时破坏循环游标
+	public static Object[] selectedItems(Object source, int start, int end){
+		if(!(source instanceof Collection<?>) && !source.getClass().isArray()){
+			return null;
+		}
+		Object[] items = new Object[Math.max(0, end - start)];
+		if(source instanceof Collection<?> collection){
+			Iterator<?> values = collection.iterator();
+			for(int i = 0; i < end; i++){
+				Object value = values.next();
+				if(i >= start){
+					items[i - start] = value;
+				}
+			}
+		}else{
+			for(int i = start; i < end; i++){
+				items[i - start] = Array.get(source, i);
+			}
+		}
+		return items;
+	}
+
 	@Override
 	public void execute(SpiderNode node, SpiderContext context, Map<String, Object> variables) {
 		if(!serial(node)){
@@ -38,20 +67,19 @@ public class LoopExecutor implements ShapeExecutor {
 		if(source == null){
 			return;
 		}
-		Iterator<?> iterator = source instanceof Collection<?> values ? values.iterator() : null;
 		boolean array = source.getClass().isArray();
 		int size = source instanceof Collection<?> values ? values.size()
 				: array ? Array.getLength(source) : Integer.parseInt(source.toString());
 		int start = Math.max(0, NumberUtils.toInt(node.getStringJsonValue(LOOP_START), 0));
-		int end = NumberUtils.toInt(node.getStringJsonValue(LOOP_END), -1);
-		end = end < 0 ? size + end + 1 : Math.min(end, size);
+		int end = endIndex(node, size, start, context);
+		if(start >= end){
+			return;
+		}
+		Object[] items = selectedItems(source, start, end);
 		String index = node.getStringJsonValue(LOOP_VARIABLE_NAME, "");
 		String item = node.getStringJsonValue(LOOP_ITEM, "item");
-		for(int i = iterator == null ? start : 0; i < end && context.isRunning(); i++){
-			Object value = iterator != null ? iterator.next() : array ? Array.get(source, i) : i;
-			if(i < start){
-				continue;
-			}
+		for(int i = start; i < end && context.isRunning(); i++){
+			Object value = items == null ? i : items[i - start];
 			Map<String, Object> row = new HashMap<>(variables);
 			// 迭代从新的执行范围开始，上游异常已在进入循环时处理
 			row.remove("ex");

@@ -79,24 +79,40 @@ public class SpiderJob extends QuartzJobBean {
 		Date now = new Date();
 		try {
 			context = SpiderJobContext.create(this.workspace, spiderFlow.getId(),task.getId(),false);
-			SpiderContextHolder.set(context);
-			contextMap.put(task.getId(), context);
+			register(task.getId(), context);
 			logger.info("开始执行任务{}", spiderFlow.getName());
 			spider.run(spiderFlow, context);
+			task.setResultStatus(context.isRunning() || context.isCompletedByControl() ? "success" : "stopped");
 			logger.info("任务结果 {}", context.isRunning() || context.isCompletedByControl() ? "正常完成" : "手动终止");
 			logger.info("执行任务{}完毕，下次执行时间：{}", spiderFlow.getName(), nextExecuteTime == null ? null : DateFormatUtils.format(nextExecuteTime, "yyyy-MM-dd HH:mm:ss"));
 		} catch (Exception e) {
+			task.setResultStatus("failed");
 			logger.error("执行任务{}出错", spiderFlow.getName(), e);
 		} finally {
 			if (context != null) {
 				context.close();
 			}
 			task.setEndTime(new Date());
-			taskService.saveOrUpdate(task);
-			contextMap.remove(task.getId());
-			SpiderContextHolder.remove();
+			try {
+				// 用户删除运行记录时，结束回调只更新尚存的记录
+				taskService.updateById(task);
+			} finally {
+				unregister(task.getId(), context);
+			}
 		}
 		spiderFlowService.executeCountIncrement(spiderFlow.getId(), now, nextExecuteTime);
+	}
+
+	public static void register(Integer taskId, SpiderContext context){
+		SpiderContextHolder.set(context);
+		contextMap.put(taskId, context);
+	}
+
+	public static void unregister(Integer taskId, SpiderContext context){
+		if(context != null){
+			contextMap.remove(taskId, context);
+		}
+		SpiderContextHolder.remove();
 	}
 
 	public static SpiderContext getSpiderContext(Integer taskId) {

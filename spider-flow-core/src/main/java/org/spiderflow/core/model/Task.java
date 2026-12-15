@@ -20,6 +20,16 @@ public class Task {
 
 	private Date endTime;
 
+	private String resultStatus;
+
+	public String getResultStatus() {
+		return resultStatus;
+	}
+
+	public void setResultStatus(String resultStatus) {
+		this.resultStatus = resultStatus;
+	}
+
 	@TableField(exist = false)
 	private Map<String, Object> execution;
 

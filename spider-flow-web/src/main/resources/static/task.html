@@ -31,7 +31,7 @@
 			clearTimeout(refresh);
 			var active = false;
 			resp.data.forEach(function(task){
-				if(!task.execution){ return; }
+				if(!task.execution){ active = active || !task.endTime; return; }
 				active = true;
 				var state = task.execution;
 				$('#state-'+task.id).text(taskStateText(state)).attr('title',state.message || '');
@@ -62,7 +62,11 @@
 			title : '执行状态',
 			minWidth : 165,
 			templet : function(d){
-				return '<span id="state-' + d.id + '">' + (d.endTime ? '已结束' : '等待执行') + '</span>';
+				var labels = {success:'成功', failed:'失败', stopped:'手动停止'};
+				var colors = {success:'#13795b', failed:'#ba3030', stopped:'#946100'};
+				var status = d.resultStatus;
+				return '<span id="state-' + d.id + '" style="color:' + (colors[status] || 'inherit') + '">' +
+					(d.endTime ? labels[status] || '已结束' : '等待执行') + '</span>';
 			}
 		},{
 			title : '操作',

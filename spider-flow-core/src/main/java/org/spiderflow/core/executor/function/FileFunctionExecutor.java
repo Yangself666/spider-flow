@@ -8,6 +8,8 @@ import org.apache.commons.io.IOUtils;
 import org.spiderflow.annotation.Comment;
 import org.spiderflow.annotation.Example;
 import org.spiderflow.core.utils.FileUtils;
+import org.spiderflow.context.SpiderContextHolder;
+import org.slf4j.LoggerFactory;
 import org.spiderflow.executor.FunctionExecutor;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
@@ -61,6 +63,9 @@ public class FileFunctionExecutor implements FunctionExecutor{
 	@Comment("写出文件")
 	@Example("${file.write('e:/result.html',resp.stream,false)}")
 	public static void write(String path, InputStream stream, boolean append) throws IOException {
+		if(preview(path)){
+			return;
+		}
 		try(FileOutputStream fos = new FileOutputStream(getFile(path,true),append)){
 			IOUtils.copyLarge(stream, fos);
 		}
@@ -95,7 +100,7 @@ public class FileFunctionExecutor implements FunctionExecutor{
 	public static void download(String path, List<String> urls) throws IOException{
 		if(!CollectionUtils.isEmpty(urls)) {
 			for (String url : urls) {
-				FileUtils.downloadFile(path, url, true);
+				download(path, url);
 			}
 		}
 	}
@@ -103,11 +108,20 @@ public class FileFunctionExecutor implements FunctionExecutor{
 	@Comment("下载Url资源")
 	@Example("${file.download('e:/downloadPath',urls)}")
 	public static void download(String path, String url) throws IOException {
-		if (url != null) {
+		if (url != null && !preview(path)) {
 			FileUtils.downloadFile(path, url, true);
 		}
 	}
 	
+	private static boolean preview(String path){
+		var context = SpiderContextHolder.get();
+		if(context != null && context.previewWrites()){
+			LoggerFactory.getLogger(FileFunctionExecutor.class).info("测试预览，跳过文件写入 {}", path);
+			return true;
+		}
+		return false;
+	}
+
 	@Comment("读取文件")
 	@Example("${file.bytes('e:/result.html')}")
 	public static byte[] bytes(String path) throws IOException{

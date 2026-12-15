@@ -59,7 +59,7 @@ public class OutputExecutor implements ShapeExecutor, SpiderListener {
 	/**
 	 * 输出CSVPrinter节点变量
 	 */
-	private Map<String, CSVPrinter> cachePrinter = new HashMap<>();
+	private final Map<String, CSVPrinter> cachePrinter = new java.util.concurrent.ConcurrentHashMap<>();
 
 	@Override
 	public void execute(SpiderNode node, SpiderContext context, Map<String,Object> variables) {
@@ -111,12 +111,22 @@ public class OutputExecutor implements ShapeExecutor, SpiderListener {
 			} else if (StringUtils.isBlank(tableName)) {
 				throw new IllegalArgumentException("表名为空");
 			} else {
-				outputDB(node, dsId, tableName, outputData);
+				if(context.previewWrites()){
+					logger.info("测试预览，跳过写入表 {}，字段 {}", tableName, outputData.keySet());
+					output.addOutput("数据库预览", tableName);
+				}else{
+					outputDB(node, dsId, tableName, outputData);
+				}
 			}
 		}
 		if (csvFlag) {
 			String csvName = node.getStringJsonValue(CSV_NAME);
-			outputCSV(node, context, csvName, outputData);
+			if(context.previewWrites()){
+				logger.info("测试预览，跳过写入 CSV {}", csvName);
+				output.addOutput("CSV 预览", csvName);
+			}else{
+				outputCSV(node, context, csvName, outputData);
+			}
 		}
 		context.addOutput(output);
 	}
@@ -261,23 +271,24 @@ public class OutputExecutor implements ShapeExecutor, SpiderListener {
 
 	@Override
 	public void afterEnd(SpiderContext context) {
-		this.releasePrinters();
-	}
-
-	private void releasePrinters() {
-		for (Iterator<Map.Entry<String, CSVPrinter>> iterator = this.cachePrinter.entrySet().iterator(); iterator.hasNext(); ) {
-			Map.Entry<String, CSVPrinter> entry = iterator.next();
-			CSVPrinter printer = entry.getValue();
-			if (printer != null) {
+		// 每次运行只释放自己创建的文件，避免调试窗口影响后台任务
+		String prefix = context.getId() + "-";
+		IOException failure = null;
+		for (var entry : cachePrinter.entrySet()) {
+			if(entry.getKey().startsWith(prefix) && cachePrinter.remove(entry.getKey(), entry.getValue())){
 				try {
-					printer.flush();
-					printer.close();
-					this.cachePrinter.remove(entry.getKey());
+					entry.getValue().close();
 				} catch (IOException e) {
-					logger.error("文件输出错误,异常信息:{}", e.getMessage(), e);
-					ExceptionUtils.wrapAndThrow(e);
+					if(failure == null){
+						failure = e;
+					}else{
+						failure.addSuppressed(e);
+					}
 				}
 			}
+		}
+		if(failure != null){
+			throw new UncheckedIOException("关闭 CSV 文件失败", failure);
 		}
 	}
 }

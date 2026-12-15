@@ -106,15 +106,24 @@ public class SpiderRestController {
 			return new JsonBean<>(0, "找不到此爬虫信息");
 		}
 		List<SpiderOutput> outputs;
-		Integer maxId = spiderFlowService.getFlowMaxTaskId(id);
-		SpiderJobContext context = SpiderJobContext.create(workspace, id,maxId,true);
+		Task task = new Task();
+		task.setFlowId(id);
+		task.setBeginTime(new Date());
+		taskService.save(task);
+		SpiderJobContext context = SpiderJobContext.create(workspace, id,task.getId(),true);
 		try{
-			outputs = spider.run(flow,context, params);	
+			SpiderJob.register(task.getId(), context);
+			outputs = spider.run(flow,context, params);
+			task.setResultStatus(context.isRunning() || context.isCompletedByControl() ? "success" : "stopped");
 		}catch(Exception e){
+			task.setResultStatus("failed");
 			logger.error("执行爬虫失败",e);
 			return new JsonBean<>(-1, "执行失败");
 		} finally{
 			context.close();
+			SpiderJob.unregister(task.getId(), context);
+			task.setEndTime(new Date());
+			taskService.updateById(task);
 		}
 		return new JsonBean<>(outputs);
 	}

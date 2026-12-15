@@ -204,19 +204,30 @@ public class SpiderNode {
 		}
 	}
 
+	public boolean pending(){
+		return counter.get() != 0;
+	}
+
+	public List<SpiderNode> previousNodes(){
+		return Collections.unmodifiableList(prevNodes);
+	}
+
 	public boolean isDone(){
-		return isDone(new HashSet<>());
+		return isDone(node -> node.counter.get() != 0);
 	}
 	public boolean isDone(Set<String> visited){
-		if(this.counter.get() == 0){
-			for (SpiderNode prevNode : prevNodes) {
-				if(visited.add(nodeId)&&!prevNode.isDone(visited)){
-					return false;
-				}
-			}
+		if(!visited.add(nodeId)){
 			return true;
 		}
-		return false;
+		if(counter.get() != 0){
+			return false;
+		}
+		for(SpiderNode previous : prevNodes){
+			if(!previous.isDone(visited)){
+				return false;
+			}
+		}
+		return true;
 	}
 
 	public boolean isDone(Predicate<SpiderNode> pending) {

@@ -51,7 +51,17 @@
 				<label class="layui-form-label">间隔(毫秒)</label>
 				<div class="layui-input-block"><input class="layui-input" type="number" min="0" name="failureDelay" value="{{=d.data.object.failureDelay || '5000'}}"></div>
 			</div>
-			<div class="layui-col-md12 node-help">重试设置供选择“自动重试后暂停”的节点使用，先执行请求自身的重试。暂停保留内存现场，重启服务或关闭测试窗口后结束。写入操作请确认可重复执行。</div>
+			<div class="layui-col-md4">
+				<label class="layui-form-label">XPath 表达式</label>
+				<div class="layui-input-block">
+					<select name="xpathMode">
+						<option value="standard">标准 XPath</option>
+						<option value="legacy" {{d.data.object.xpathMode == 'legacy' ? 'selected' : ''}}>兼容 0.6.2（Xsoup）</option>
+					</select>
+				</div>
+			</div>
+			<div class="layui-col-md12 node-help">标准模式支持括号索引。旧流程依赖 Xsoup 文本合并规则时可选择兼容模式。数据提取节点始终使用标准 XPath。</div>
+			<div class="layui-col-md12 node-help">重试设置供选择“自动重试后暂停”的节点使用，请求节点已配置重试时仅使用自身的重试设置。暂停保留内存现场，重启服务或关闭测试窗口后结束。写入操作请确认可重复执行。</div>
     	</form>
     </div>
     <div class="layui-tab-item">

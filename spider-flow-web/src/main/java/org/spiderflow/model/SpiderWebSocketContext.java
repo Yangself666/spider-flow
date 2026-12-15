@@ -9,7 +9,8 @@ import org.spiderflow.core.serializer.FastJsonSerializer;
 import jakarta.websocket.Session;
 import java.io.IOException;
 import java.util.Date;
-import java.util.Map;
+import java.util.*;
+import java.util.function.Consumer;
 import java.util.function.BiConsumer;
 
 /**
@@ -24,6 +25,62 @@ public class SpiderWebSocketContext extends SpiderContext {
     private Session session;
 
     private boolean debug;
+    private boolean preview = true;
+    private int pages = 2;
+    private int rows = 10;
+    private SpiderNode target;
+    private final Set<SpiderNode> dependencies = Collections.newSetFromMap(new IdentityHashMap<>());
+    private Consumer<Map<String, Object>> capture;
+
+    public void configureTest(boolean preview, int pages, int rows) {
+        this.preview = preview;
+        this.pages = pages;
+        this.rows = rows;
+    }
+
+    public void stopAt(SpiderNode target, Consumer<Map<String, Object>> capture) {
+        this.target = target;
+        this.capture = capture;
+        // 按对象身份回溯依赖，避免回连重复遍历和同名节点误匹配
+        Deque<SpiderNode> pending = new ArrayDeque<>();
+        pending.add(target);
+        while(!pending.isEmpty()){
+            SpiderNode current = pending.removeFirst();
+            if(dependencies.add(current)){
+                pending.addAll(current.previousNodes());
+            }
+        }
+    }
+
+    @Override
+    public boolean includeTestNode(SpiderNode node) {
+        return target == null || dependencies.contains(node);
+    }
+
+    @Override
+    public boolean isEditorTest() {
+        return true;
+    }
+
+    @Override
+    public boolean isTargetedTest() {
+        return target != null;
+    }
+
+    @Override
+    public boolean previewWrites() {
+        return preview;
+    }
+
+    @Override
+    public int testPageLimit() {
+        return pages;
+    }
+
+    @Override
+    public int testRowLimit() {
+        return rows;
+    }
 
     private final transient ExecutionTrace trace = new ExecutionTrace(this::writeTrace);
 
@@ -70,7 +127,35 @@ public class SpiderWebSocketContext extends SpiderContext {
 
     @Override
     public BiConsumer<Map<String, Object>, Throwable> beginNodeTrace(SpiderNode node, Map<String, Object> variables) {
-        return trace.beginNode(node, variables);
+        var event = trace.beginNode(node, variables);
+        if(node != target){
+            return event;
+        }
+        // 仅保留选中节点首次执行前的输入，子流程中的同名节点通过对象身份区分
+        if(capture != null){
+            try {
+                capture.accept(DebugInput.copy(variables));
+            } catch (RuntimeException error) {
+                setFailure(error);
+                setRunning(false);
+                if(event != null){
+                    event.accept(variables, error);
+                }
+                throw error;
+            } finally {
+                capture = null;
+            }
+        }
+        return (output, failure) -> {
+            if(event != null){
+                event.accept(output, failure);
+            }
+            if(failure != null){
+                setFailure(new IllegalStateException("测试节点执行失败：" + failure.getMessage(), failure));
+            }
+            completeByControl();
+            stop();
+        };
     }
 
     @Override

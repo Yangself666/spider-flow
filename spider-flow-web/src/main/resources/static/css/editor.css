@@ -823,3 +823,23 @@ pre.message-value {
 .layer-test .task-controls button.layui-btn{height:26px;line-height:24px;padding:0 8px;margin:0}
 .layer-test .task-controls [data-action=retry]{color:#b45309;border-color:#e4ae78}
 .layer-test .layui-layer-btn .layui-inline{flex-shrink:1}
+
+.toolbar-container {display:flex; overflow-x:auto; height:30px; scrollbar-width:none}
+.toolbar-container ul {display:flex; align-items:flex-start; flex-shrink:0}
+.toolbar-container .editor-tool {border:0; background:#eff5ff; color:#20599c; font-size:13px; line-height:24px; font-family:inherit; height:24px; padding:0 9px; margin:3px 0 0 5px; border-radius:4px; cursor:pointer}
+.toolbar-container .editor-tool:hover {background:#dbeafe}
+.test-settings, .variable-browser {padding:16px; font-size:13px; color:#334155; line-height:1.65}
+.test-settings select {margin:8px 0}
+.test-settings p, .variable-browser p {color:#64748b; margin:10px 0}
+.test-limits {display:flex; gap:14px; margin-top:12px}
+.test-limits label {flex:1}
+.test-limits input {margin-top:5px}
+.test-write {display:block; padding:9px; background:#fff7ed; color:#984400; border-radius:4px}
+.test-write input {vertical-align:middle}
+.var-row {display:flex; flex-wrap:wrap; align-items:center; gap:7px; padding:10px 0; border-top:1px solid #e2e8f0}
+.var-row button {cursor:pointer; border:0; background:transparent; color:#1759aa; max-width:100%; overflow-wrap:anywhere}
+.var-row .var-name {font-family:monospace; font-size:14px; font-weight:bold}
+.var-row .var-source {margin-left:auto; color:#475569; font-size:12px}
+.var-row button:hover {text-decoration:underline}
+.var-row small {background:#eef4ff; padding:0 4px; color:#546987; border-radius:3px}
+.var-row pre {width:100%; max-height:108px; overflow:auto; background:#f7f9fc; padding:6px; font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere}

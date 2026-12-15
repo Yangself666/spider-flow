@@ -7,11 +7,14 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
+import org.jsoup.nodes.Node;
 import org.jsoup.select.Elements;
+import org.spiderflow.context.SpiderContextHolder;
+import us.codecraft.xsoup.Xsoup;
 
 import com.alibaba.fastjson2.JSONPath;
-import us.codecraft.xsoup.Xsoup;
 
 /**
  * 抽取数据工具类
@@ -153,26 +156,44 @@ public class ExtractUtils {
 		return JSONPath.eval(root, jsonPath);
 	}
 	
+	// 兼容选项只作用于表达式，数据提取节点沿用原有的标准 XPath
+	private static boolean legacyXPath(){
+		var context = SpiderContextHolder.get();
+		return context != null && context.getRootNode() != null
+				&& "legacy".equals(context.getRootNode().getStringJsonValue("xpathMode"));
+	}
+
 	public static List<String> getValuesByXPath(Element element,String xpath){
-		return Xsoup.select(element,xpath).list();
+		if(legacyXPath()){
+			return Xsoup.select(element, xpath).list();
+		}
+		List<String> values = new ArrayList<>();
+		for(Node node : new XPathSelector(element).select(xpath, false)){
+			values.add(XPathSelector.value(node));
+		}
+		return values;
 	}
 
 	public static List<String> getValuesByXPath(Elements elements,String xpath){
-		return Xsoup.select(elements.html(),xpath).list();
+		return getValuesByXPath(Jsoup.parse(elements.html()), xpath);
 	}
-	
+
 	public static String getValueByXPath(Element element,String xpath){
-		return Xsoup.select(element,xpath).get();
+		if(legacyXPath()){
+			return Xsoup.select(element, xpath).get();
+		}
+		List<Node> matches = new XPathSelector(element).select(xpath, true);
+		return matches.isEmpty() ? null : XPathSelector.value(matches.get(0));
 	}
 
 	public static String getValueByXPath(Elements elements,String xpath){
-		return Xsoup.select(elements.html(),xpath).get();
+		return getValueByXPath(Jsoup.parse(elements.html()), xpath);
 	}
-	
+
 	public static String getElementByXPath(Element element,String xpath){
-		return Xsoup.select(element,xpath).get();
+		return getValueByXPath(element, xpath);
 	}
-	
+
 	public static boolean isNumber(String str) {
         return compile("^(\\-|\\+)?\\d+(\\.\\d+)?$").matcher(str).matches();  
 	}

@@ -9,6 +9,7 @@ import org.jsoup.nodes.Node;
 import org.jsoup.nodes.TextNode;
 import org.spiderflow.context.SpiderContext;
 import org.spiderflow.core.utils.ExpressionUtils;
+import org.spiderflow.core.utils.XPathSelector;
 import org.spiderflow.executor.ShapeExecutor;
 import org.spiderflow.io.SpiderResponse;
 import org.spiderflow.model.SpiderNode;
@@ -141,7 +142,7 @@ public class ExtractExecutor implements ShapeExecutor {
 			case "css", "xpath" -> {
 				Element root = source.html();
 				List<? extends Node> nodes = "xpath".equals(field.get("method"))
-						? root.selectXpath(rule, Node.class) : root.select(rule);
+						? source.xpath().select(rule, !all) : root.select(rule);
 				for(Node match : nodes){
 					if(match instanceof Element element){
 						matches.add(switch(StringUtils.defaultIfBlank(field.get("readAs"), "text")){
@@ -151,7 +152,7 @@ public class ExtractExecutor implements ShapeExecutor {
 							default -> element.text();
 						});
 					}else if(match instanceof TextNode text){
-						matches.add(text.text());
+						matches.add(text.getWholeText());
 					}
 					if(!all && !matches.isEmpty()){
 						break;
@@ -167,6 +168,7 @@ public class ExtractExecutor implements ShapeExecutor {
 	private static final class Source {
 		private final Object input;
 		private Element html;
+		private XPathSelector selector;
 		private Object json;
 		private boolean parsed;
 
@@ -179,6 +181,13 @@ public class ExtractExecutor implements ShapeExecutor {
 				html = input instanceof Element element ? element : Jsoup.parse(input.toString());
 			}
 			return html;
+		}
+
+		XPathSelector xpath() {
+			if(selector == null){
+				selector = new XPathSelector(html());
+			}
+			return selector;
 		}
 
 		Object json() {

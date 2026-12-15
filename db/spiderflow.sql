@@ -51,6 +51,7 @@ CREATE TABLE `sp_task` (
   `flow_id` varchar(32) NOT NULL,
   `begin_time` datetime DEFAULT NULL,
   `end_time` datetime DEFAULT NULL,
+  `result_status` varchar(16) DEFAULT NULL COMMENT '任务结果 success 成功 failed 失败 stopped 手动停止',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4;
 

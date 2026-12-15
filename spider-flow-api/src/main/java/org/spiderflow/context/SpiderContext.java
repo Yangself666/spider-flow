@@ -8,6 +8,8 @@ import java.util.*;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.BiConsumer;
+import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.function.BooleanSupplier;
 
 /**
  * 爬虫上下文
@@ -83,6 +85,42 @@ public class SpiderContext extends HashMap<String, Object>{
 	 * Cookie上下文
 	 */
 	private CookieContext cookieContext = new CookieContext();
+
+	private final transient Map<SpiderNode, Map<String, Object>> joinCache = new HashMap<>();
+
+	public Map<SpiderNode, Map<String, Object>> joinCache(){
+		return joinCache;
+	}
+
+	private final transient Deque<BooleanSupplier> pendingLoops = new ConcurrentLinkedDeque<>();
+
+	public Deque<BooleanSupplier> pendingLoops(){
+		return pendingLoops;
+	}
+
+	public boolean includeTestNode(SpiderNode node){
+		return true;
+	}
+
+	public boolean isEditorTest(){
+		return false;
+	}
+
+	public boolean isTargetedTest(){
+		return false;
+	}
+
+	public boolean previewWrites(){
+		return false;
+	}
+
+	public int testRowLimit(){
+		return 0;
+	}
+
+	public int testPageLimit(){
+		return 0;
+	}
 
 	public List<SpiderOutput> getOutputs() {
 		return Collections.emptyList();

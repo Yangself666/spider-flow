@@ -12,6 +12,7 @@ import org.spiderflow.core.utils.ExtractUtils;
 import org.spiderflow.executor.ShapeExecutor;
 import org.spiderflow.model.Grammer;
 import org.spiderflow.model.SpiderNode;
+import org.spiderflow.model.SpiderOutput;
 import org.springframework.jdbc.core.ArgumentPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -79,7 +80,6 @@ public class ExecuteSQLExecutor implements ShapeExecutor, Grammerable {
 		} else if (StringUtils.isBlank(sql)) {
 			throw new IllegalArgumentException("SQL 为空");
 		} else {
-			JdbcTemplate template = new JdbcTemplate(DataSourceUtils.getDataSource(dsId));
 			//把变量替换成占位符
 			List<String> parameters = new ArrayList<>();
 			List<Object> expandedValues = new ArrayList<>();
@@ -123,6 +123,25 @@ public class ExecuteSQLExecutor implements ShapeExecutor, Grammerable {
 				params[i] = parameter;
 			}
 			String statementType = node.getStringJsonValue(STATEMENT_TYPE);
+			if(context.previewWrites()){
+				if(!isQuery(statementType)){
+					SpiderOutput preview = new SpiderOutput();
+					preview.setNodeId(node.getNodeId());
+					preview.setNodeName(node.getNodeName());
+					preview.addOutput("SQL 预览", sql);
+					context.addOutput(preview);
+					variables.remove(resultName);
+					logger.info("测试预览，跳过写入 SQL 和依赖写入结果的下游分支");
+					return;
+				}
+				// 预览只放行单条 SELECT，避免将写入语句误配为查询
+				String query = sql.strip().replaceFirst(";$", "");
+				if(!query.matches("(?is)^select\\b.*") || query.contains(";") || query.contains("/*!")
+						|| query.matches("(?is).*\\binto\\b.*")){
+					throw new IllegalArgumentException("测试预览仅支持单条 SELECT 查询");
+				}
+			}
+			JdbcTemplate template = new JdbcTemplate(DataSourceUtils.getDataSource(dsId));
 			logger.debug("执行sql：{}", sql);
 			if (STATEMENT_SELECT.equals(statementType)) {
 				boolean isStream = "1".equals(node.getStringJsonValue(SELECT_RESULT_STREAM));
@@ -190,6 +209,15 @@ public class ExecuteSQLExecutor implements ShapeExecutor, Grammerable {
 			}
 		}
 	}
+	private boolean isQuery(String type){
+		return STATEMENT_SELECT.equals(type) || STATEMENT_SELECT_ONE.equals(type) || STATEMENT_SELECT_INT.equals(type);
+	}
+
+	@Override
+	public boolean allowExecuteNext(SpiderNode node, SpiderContext context, Map<String,Object> variables){
+		return !context.previewWrites() || isQuery(node.getStringJsonValue(STATEMENT_TYPE));
+	}
+
 	private String expandSqlParameters(String sql, Map<String, Object> variables,
 			List<String> parameters, List<Object> values) {
 		Matcher matcher = SQL_PARAMETER.matcher(sql);

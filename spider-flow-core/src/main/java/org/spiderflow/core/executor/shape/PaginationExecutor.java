@@ -34,8 +34,11 @@ public class PaginationExecutor implements ShapeExecutor {
 		int pageNumber = readNumber(node, "pageStart", 1, 0);
 		int pageSize = readNumber(node, "pageSize", 10, 1);
 		int maxPages = readNumber(node, "maxPages", 0, 0);
-		int step = readNumber(node, "pageStep", 1, 1);
 		PagePolicy policy = new PagePolicy(node, pageSize, maxPages, variables);
+		if(context.testPageLimit() > 0 && (maxPages == 0 || context.testPageLimit() < maxPages)){
+			maxPages = context.testPageLimit();
+		}
+		int step = readNumber(node, "pageStep", 1, 1);
 		int completedPages = 0;
 		Map<String, Object> result = new LinkedHashMap<>();
 		result.put("status", "running");

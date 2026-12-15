@@ -4,7 +4,7 @@ import java.util.concurrent.FutureTask;
 import org.spiderflow.concurrent.SpiderFlowThreadPoolExecutor.SubThreadPoolExecutor;
 import org.spiderflow.model.SpiderNode;
 
-public class SpiderFutureTask<V> extends FutureTask {
+public class SpiderFutureTask<V> extends FutureTask<V> {
 
     private SubThreadPoolExecutor executor;
 

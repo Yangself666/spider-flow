@@ -2,6 +2,7 @@
 package org.spiderflow.core.expression.interpreter;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -322,9 +323,17 @@ public class JavaReflection extends Reflection {
 		Method javaMethod = (Method)method;
 		try {
 			return javaMethod.invoke(obj, arguments);
-		} catch (Throwable t) {
-			throw new RuntimeException("Couldn't call method '" + javaMethod.getName() + "' with arguments '" + Arrays.toString(arguments)
-				+ "' on object of type '" + obj.getClass().getSimpleName() + "'.", t);
+		} catch (ReflectiveOperationException | IllegalArgumentException e) {
+			// 只记录参数类型，避免将响应正文或凭证拼入异常堆栈
+			Throwable cause = e instanceof InvocationTargetException invocation ? invocation.getTargetException() : e;
+			String signature = javaMethod.getDeclaringClass().getSimpleName() + "." + javaMethod.getName()
+					+ "(" + String.join(", ", getStringTypes(arguments)) + ")";
+			String detail = cause.getMessage();
+			if(detail != null){
+				detail = detail.substring(0, Math.min(200, detail.length())).replace('\n', ' ').replace('\r', ' ');
+			}
+			throw new RuntimeException("调用 " + signature + " 失败，" + cause.getClass().getSimpleName()
+					+ (detail == null ? "" : " " + detail), cause);
 		}
 	}
 

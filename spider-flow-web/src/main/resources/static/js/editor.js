@@ -30,6 +30,7 @@ function renderCodeMirror(){
 			$dom.append($expand);
 		}
 		codeMirrorInstances[$(this).attr('codemirror')] = cm;
+		cm.on('focus',function(){ editorTools.focus(cm); });
 		cm.on('change',function(){
 			$dom.attr('data-value',cm.getValue());
 			if($dom.attr('codemirror') == 'condition'){
@@ -1210,11 +1211,11 @@ function openExecutionTrace(events, testWindow, onClose){
 	refresh();
 	return {index : index, append : append, refresh : refresh};
 }
-function checkNodeSettings(){
+function checkNodeSettings(onlyId){
 	var cells = editor.getModel().cells;
 	for(var id in cells){
 		var cell = cells[id];
-		if(!cell.data){ continue; }
+		if(!cell.data || (onlyId && id !== onlyId)){ continue; }
 		var data = cell.data.object;
 		var error = '';
 		if(data.shape == 'request' && (data.responseName || 'resp').trim() == (data.resultName || 'requestResult').trim()){
@@ -1248,9 +1249,20 @@ function checkNodeSettings(){
 	}
 	return true;
 }
-function runSpider(debug){
+function runSpider(debug, options){
+	if($('.layer-test').length){ layui.layer.msg('请先关闭当前测试窗口'); return; }
+	options = options || editorTools.defaults();
+	function startRun(){
+		editorTools.resetTrace();
+		socket.send(JSON.stringify($.extend({}, options, {
+			eventType : debug ? 'debug' : 'test',
+			message : editor.getXML()
+		})));
+	}
+	var finished = false;
+	var caption = options.allowWrites ? '测试 · 真实写入' : '测试 · 写入预览';
 	validXML(function(){
-		if(!checkNodeSettings()){ return; }
+		if(!checkNodeSettings(options.mode === 'single' ? options.nodeId : null)){ return; }
 		$(".btn-debug,.btn-test,.btn-resume").addClass('disabled');
 		$(".btn-stop").removeClass('disabled');
 		var LogViewer;
@@ -1261,7 +1273,7 @@ function runSpider(debug){
 		var $controls;
 		function updateControl(state){
 			var $title = $controls.closest('.layer-test').find('.layui-layer-title');
-			$title.text('测试窗口' + (state ? ' · ' + taskStateText(state) : '')).attr('title',state && state.message || '');
+			$title.text(caption + (state ? ' · ' + taskStateText(state) : '')).attr('title',state && state.message || '');
 			renderTaskControl($controls,state,function(action,token){
 				socket.send(JSON.stringify({eventType:'control',action:action,token:token}));
 			});
@@ -1279,7 +1291,7 @@ function runSpider(debug){
 			maxmin :true,
 			maxWidth : 700,
 			maxHeight : 400,
-			title : '测试窗口',
+			title : caption,
 			btn : ['关闭','显示/隐藏输出','显示/隐藏日志','停止'],
 			btn2 : function(){
 				var $output = $(".test-window-container .output-container");
@@ -1340,8 +1352,10 @@ function runSpider(debug){
 						eventType : 'stop'
 					}));
 				}else{
+					if(!socket || socket.readyState !== 1){ layui.layer.msg('连接已关闭，请重新打开测试'); return false; }
+					if(options.allowWrites && !window.confirm('此次重新执行将允许真实写入，是否继续？')){ return false; }
 					serializeForm();
-					if(!checkNodeSettings()){ return false; }
+					if(!checkNodeSettings(options.mode === 'single' ? options.nodeId : null)){ return false; }
 					$(".btn-debug,.btn-test,.btn-resume").addClass('disabled');
 					$(".btn-stop").removeClass('disabled');
 					updateControl({status:'running'});
@@ -1350,10 +1364,8 @@ function runSpider(debug){
 					if(traceView){
 						traceView.refresh();
 					}
-					socket.send(JSON.stringify({
-						eventType : debug ? 'debug' : 'test',
-						message : editor.getXML()
-					}));
+					finished = false;
+					startRun();
 					$btn.html('停止');
 				}
 				return false;
@@ -1363,7 +1375,11 @@ function runSpider(debug){
 					layui.layer.close(traceView.index);
 				}
 				if(socket){
-					socket.close();
+					if(!finished || !editorTools.hasSnapshot()){
+						socket.close();
+					}else{
+						socket.onmessage = null;
+					}
 					$(".spiderflow-debug-tooltip").remove();
 					$(".btn-stop,.btn-resume").addClass('disabled');
 					$(".btn-test,.btn-debug").removeClass('disabled')
@@ -1402,12 +1418,10 @@ function runSpider(debug){
 						}
 					}).insertBefore($(layero).find('.layui-layer-btn .layui-inline'));
 				socket = createWebSocket({
+					reuse : socket,
 					onopen : function(){
 						updateControl({status:'running'});
-						socket.send(JSON.stringify({
-							eventType : debug ? 'debug' : 'test',
-							message : editor.getXML()
-						}));
+						startRun();
 					},
 					onmessage : function(e){
 						var event = JSON.parse(e.data);
@@ -1416,6 +1430,8 @@ function runSpider(debug){
 						if(eventType == 'control'){
 							updateControl(message);
 						}else if(eventType == 'finish'){
+							finished = true;
+							editorTools.finished(message);
 							updateControl(null);
 							$(".spiderflow-debug-tooltip").remove();
 							$("#layui-layer" + testWindowIndex).find('.layui-layer-btn3').html('重新开始');
@@ -1424,6 +1440,7 @@ function runSpider(debug){
 						}else if(eventType == 'error'){
 							layui.layer.msg($('<div>').text(message || '运行失败').html());
 						}else if(eventType == 'trace'){
+							editorTools.record(message);
 							traceEvents.push(message);
 							traceButton.text('运行轨迹 (' + traceEvents.length + ')');
 							if(traceView){
@@ -1685,7 +1702,9 @@ function onCanvasViewerClick(e,source){
 function createWebSocket(options){
 	options = options || {};
 	var socket;
-	if(location.host === 'demo.spiderflow.org'){
+	if(options.reuse && options.reuse.readyState === 1){
+		socket = options.reuse;
+	}else if(location.host === 'demo.spiderflow.org'){
 		socket = new WebSocket(options.url || 'ws://49.233.182.130:8088/ws');
 	}else{
 		socket = new WebSocket(options.url || (location.origin.replace("http",'ws') + '/ws'));
@@ -1693,8 +1712,15 @@ function createWebSocket(options){
 	socket.onopen = options.onopen;
 	socket.onmessage = options.onmessage;
 	socket.onerror = options.onerror || function(){
-		layer.layer.msg('WebSocket错误');
+		layui.layer.msg('WebSocket 连接失败');
 	}
+	socket.onclose = function(){
+		if(socket !== window.socket){ return; }
+		editorTools.finished(null);
+		$('.btn-test,.btn-debug').removeClass('disabled');
+		$('.btn-stop,.btn-resume').addClass('disabled');
+	};
+	if(socket === options.reuse){ setTimeout(options.onopen,0); }
 	return socket;
 }
 

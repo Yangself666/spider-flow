@@ -2,33 +2,18 @@ package org.spiderflow.core.expression;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.locks.Lock;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.Collections;
 
 public class ExpressionGlobalVariables {
 
-	private static Map<String, String> variables = new HashMap<>();
-
-	private static ReentrantReadWriteLock readWriteLock = new ReentrantReadWriteLock();
+	// 发布只读快照，编辑器和运行线程可同时遍历变量
+	private static volatile Map<String, String> variables = Collections.emptyMap();
 
 	public static void reset(Map<String, String> map){
-		Lock lock = readWriteLock.writeLock();
-		lock.lock();
-		try {
-			variables.clear();
-			variables.putAll(map);
-		} finally {
-			lock.unlock();
-		}
+		variables = Collections.unmodifiableMap(new HashMap<>(map));
 	}
 
 	public static Map<String, String> getVariables(){
-		Lock lock = readWriteLock.readLock();
-		lock.lock();
-		try {
-			return variables;
-		} finally {
-			lock.unlock();
-		}
+		return variables;
 	}
 }
