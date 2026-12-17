@@ -220,17 +220,13 @@ var jsonTree = (function() {
         var self = this,
             el = document.createElement('li'),
             labelEl,
-            template = function(label, val) {
+            template = function() {
                 var str = '\
                     <span class="jsontree_label-wrapper">\
-                        <span class="jsontree_label">"' +
-                            label +
-                        '"</span> : \
+                        <span class="jsontree_label"></span> : \
                     </span>\
                     <span class="jsontree_value-wrapper">\
-                        <span class="jsontree_value jsontree_value_' + self.type + '">' +
-                            val +
-                        '</span>' +
+                        <span class="jsontree_value jsontree_value_' + self.type + '"></span>' +
                         (!isLast ? ',' : '') + 
                     '</span>';
     
@@ -241,11 +237,13 @@ var jsonTree = (function() {
         self.isComplex = false;
     
         el.classList.add('jsontree_node');
-        el.innerHTML = template(label, val);
+        el.innerHTML = template();
+        el.querySelector('.jsontree_value').textContent = String(val);
     
         self.el = el;
 
         labelEl = el.querySelector('.jsontree_label');
+        labelEl.textContent = '"' + label + '"';
     
         labelEl.addEventListener('click', function(e) {
             if (e.altKey) {
@@ -457,8 +455,7 @@ var jsonTree = (function() {
                         <span class="jsontree_label-wrapper">\
                             <span class="jsontree_label">' +
                                 '<span class="jsontree_expand-button"></span>' +
-                                '"' + label +
-                            '"</span> : \
+                            '</span> : \
                         </span>' + str;
                 }
     
@@ -480,6 +477,7 @@ var jsonTree = (function() {
     
         if (label !== null) {
             labelEl = el.querySelector('.jsontree_label');
+            labelEl.appendChild(document.createTextNode('"' + label + '"'));
             moreContentEl = el.querySelector('.jsontree_show-more');
     
             labelEl.addEventListener('click', function(e) {

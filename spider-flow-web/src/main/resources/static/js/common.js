@@ -22,6 +22,14 @@ Date.prototype.format = function(b) {
 	return b
 }
 var sf = {};
+// Layui 的表格模板和页签标题接收 HTML，保留原始文本中的实体和引号
+sf.escapeHtml = function(value){
+	return String(value == null ? '' : value).replace(/&/g,'&amp;').replace(/</g,'&lt;')
+		.replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+};
+sf.textColumn = function(field){
+	return function(row){ return sf.escapeHtml(row[field]); };
+};
 sf.ajax = function(options){
 	var loading;
 	var loadingInterval;

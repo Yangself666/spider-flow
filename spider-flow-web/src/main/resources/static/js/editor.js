@@ -73,6 +73,28 @@ function openExpandedEditor(editor,label,$expand){
 		}
 	});
 }
+function loadDataSources($datasource){
+	// 在异步加载期间保留已选项，切换节点时表单仍能序列化原数据源
+	var selected = $datasource.attr('data-selected');
+	if(selected){
+		$datasource.empty().append(new Option('正在加载数据源',selected,true,true));
+	}
+	$.ajax({
+		url : 'datasource/all',
+		success : function(datasources){
+			if(!$datasource[0] || !document.body.contains($datasource[0])){ return; }
+			$datasource.empty();
+			for(var i =0;i<datasources.length;i++){
+				var ds = datasources[i];
+				$datasource.append(new Option(ds.name,ds.id));
+			}
+			if(selected && $datasource.val(selected).val() == null){
+				$datasource.append(new Option('数据源不可用 · ' + selected,selected,true,true));
+			}
+			layui.form.render('select');
+		}
+	});
+}
 function getCellData(cellId,keys){
 	var cell = editor.getModel().getCell(cellId);
 	var data = [];
@@ -1012,10 +1034,12 @@ function bindToolbarClickAction(editor){
 //		editor.setXML($(".xml-container textarea").val());
 //		editor.onSelectedCell();
 	}).on('click','.btn-stop:not(.disabled)',function () {
+		if(!socket || socket.readyState !== 1){ return; }
 		socket.send(JSON.stringify({
 			eventType : 'stop'
 		}));
 	}).on('click','.btn-resume:not(.disabled)',function () {
+		if(!socket || socket.readyState !== 1){ return; }
 		$(this).addClass('disabled')
 		$(".spiderflow-debug-tooltip").remove();
 		socket.send(JSON.stringify({
@@ -1271,15 +1295,63 @@ function runSpider(debug, options){
 		var traceView;
 		var traceButton;
 		var $controls;
-		function updateControl(state){
+		var trimmed = false;
+		var controlState;
+		function onTrim(){
+			if(trimmed){ return; }
+			trimmed = true;
+			updateTitle();
+		}
+		function updateTitle(){
 			var $title = $controls.closest('.layer-test').find('.layui-layer-title');
-			$title.text(caption + (state ? ' · ' + taskStateText(state) : '')).attr('title',state && state.message || '');
+			var status = controlState ? ' · ' + taskStateText(controlState) : '';
+			$title.text(caption + status + (trimmed ? ' · 仅显示近期记录' : ''))
+				.attr('title',controlState && controlState.message || '');
+		}
+		function updateControl(state){
+			controlState = state;
+			updateTitle();
 			renderTaskControl($controls,state,function(action,token){
-				socket.send(JSON.stringify({eventType:'control',action:action,token:token}));
+				if(socket && socket.readyState === 1){
+					socket.send(JSON.stringify({eventType:'control',action:action,token:token}));
+				}
 			});
 		}
-		var first = true;
-		var filterText = '';
+		function addTab(title, active){
+			var $tab = $(".test-window-container .output-container .layui-tab");
+			var $titles = $tab.find('.layui-tab-title');
+			var $items = $tab.find('.layui-tab-content');
+			active = active || !$titles.children().length;
+			if(active){
+				$titles.children().removeClass('layui-this');
+				$items.children().removeClass('layui-show');
+			}
+			$('<li>').text(title).toggleClass('layui-this',active).appendTo($titles);
+			return $('<div class="layui-tab-item">').toggleClass('layui-show',active).appendTo($items);
+		}
+		function showNodeResult(result){
+			var active = !!result.error || !tableMap['output-' + options.nodeId];
+			var $panel = addTab(result.error ? '节点结果 · 失败' : '节点结果',active).addClass('node-result');
+			if(result.notice){ $panel.text(result.notice); return; }
+			function row(name,value){
+				var text = typeof value === 'string' ? value : JSON.stringify(value);
+				var $row = $('<button type="button">').appendTo($panel);
+				$('<strong>').text(name).appendTo($row);
+				$('<span>').text(text === '' ? '""' : text).appendTo($row);
+				$row.on('click',function(){ onCanvasViewerClick({text:text},'节点结果'); });
+			}
+			if(result.error){ row('执行异常',result.error.join('\n')); }
+			var keys = Object.keys(result.variables);
+			keys.forEach(function(key){ row(key,result.variables[key]); });
+			if(!keys.length && !result.error){ $panel.text('执行完成，当前没有变量'); }
+		}
+		function clearOutput(){
+			for(var tableId in tableMap){
+				tableMap[tableId].instance.destory();
+			}
+			tableMap = {};
+			$('.test-window-container .output-container').find('.layui-tab-title,.layui-tab-content').empty();
+		}
 		var testWindowIndex = layui.layer.open({
 			id : 'test-window',
 			type : 1,
@@ -1347,18 +1419,22 @@ function runSpider(debug, options){
 			},
 			btn4 : function(){
 				var $btn = $("#layui-layer" + testWindowIndex).find('.layui-layer-btn3');
+				if(!socket || socket.readyState !== 1){ layui.layer.msg('连接尚未就绪'); return false; }
 				if($btn.html() == '停止'){
 					socket.send(JSON.stringify({
 						eventType : 'stop'
 					}));
 				}else{
-					if(!socket || socket.readyState !== 1){ layui.layer.msg('连接已关闭，请重新打开测试'); return false; }
 					if(options.allowWrites && !window.confirm('此次重新执行将允许真实写入，是否继续？')){ return false; }
 					serializeForm();
 					if(!checkNodeSettings(options.mode === 'single' ? options.nodeId : null)){ return false; }
 					$(".btn-debug,.btn-test,.btn-resume").addClass('disabled');
 					$(".btn-stop").removeClass('disabled');
+					trimmed = false;
 					updateControl({status:'running'});
+					clearOutput();
+					LogViewer.clear();
+					$btn.closest('.layer-test').find('.layui-layer-btn input').val('');
 					traceEvents.length = 0;
 					traceButton.text('运行轨迹');
 					if(traceView){
@@ -1375,10 +1451,10 @@ function runSpider(debug, options){
 					layui.layer.close(traceView.index);
 				}
 				if(socket){
+					socket.onmessage = socket.onopen = socket.onclose = socket.onerror = null;
 					if(!finished || !editorTools.hasSnapshot()){
+						editorTools.finished(null);
 						socket.close();
-					}else{
-						socket.onmessage = null;
 					}
 					$(".spiderflow-debug-tooltip").remove();
 					$(".btn-stop,.btn-resume").addClass('disabled');
@@ -1387,9 +1463,7 @@ function runSpider(debug, options){
 				if(LogViewer){
 					LogViewer.destory();
 				}
-				for(var tableId in tableMap){
-					tableMap[tableId].instance.destory();
-				}
+				clearOutput();
 			},
 			success : function(layero,index){
 				var logElement = $(".test-window-container .log-container")[0];
@@ -1401,6 +1475,7 @@ function runSpider(debug, options){
 				}
 				LogViewer = new CanvasViewer({
 					element : logElement,
+					onTrim : onTrim,
 					onClick : function(e){
 						onCanvasViewerClick(e,'日志');
 					}
@@ -1423,6 +1498,16 @@ function runSpider(debug, options){
 						updateControl({status:'running'});
 						startRun();
 					},
+					onclose : function(){
+						updateControl(null);
+						$('.spiderflow-debug-tooltip').remove();
+						$(layero).find('.layui-layer-btn3').hide();
+						var notice = finished ? '连接已关闭，请重新打开测试' : '连接已断开，运行状态未知，请检查日志后再试';
+						$(layero).find('.layui-layer-title').text(notice);
+						if(!finished && options.nodeId && !$(layero).find('.node-result').length){
+							showNodeResult({notice:notice});
+						}
+					},
 					onmessage : function(e){
 						var event = JSON.parse(e.data);
 						var eventType = event.eventType;
@@ -1431,6 +1516,9 @@ function runSpider(debug, options){
 							updateControl(message);
 						}else if(eventType == 'finish'){
 							finished = true;
+							if(options.nodeId && !$('.test-window-container .node-result').length){
+								showNodeResult({notice:'本次运行未收到节点结果，请查看运行轨迹和日志'});
+							}
 							editorTools.finished(message);
 							updateControl(null);
 							$(".spiderflow-debug-tooltip").remove();
@@ -1438,7 +1526,11 @@ function runSpider(debug, options){
 							$(".btn-stop,.btn-resume").addClass('disabled');
 							$(".btn-test,.btn-debug").removeClass('disabled')
 						}else if(eventType == 'error'){
-							layui.layer.msg($('<div>').text(message || '运行失败').html());
+							if(options.nodeId && !$('.test-window-container .node-result').length){
+								showNodeResult({error:[message || '运行失败'],variables:{}});
+							}else{
+								layui.layer.msg($('<div>').text(message || '运行失败').html());
+							}
 						}else if(eventType == 'trace'){
 							editorTools.record(message);
 							traceEvents.push(message);
@@ -1446,31 +1538,18 @@ function runSpider(debug, options){
 							if(traceView){
 								traceView.append(message);
 							}
+						}else if(eventType == 'nodeResult'){
+							showNodeResult(message);
 						}else if(eventType == 'output'){
 							var tableId = 'output-' + message.nodeId;
-							var $table = $('#' + tableId);
-							if($table.length == 0){
-								tableMap[tableId] = {
-									index : 0
-								};
-								var $tab = $(".test-window-container .output-container .layui-tab")
-								var outputTitle = '输出-'+tableId;
+							if(!tableMap[tableId]){
 								var cell = editor.getModel().cells[message.nodeId];
-								if(cell){
-									outputTitle = cell.value;
-								}
-								if(first){
-									$tab.find(".layui-tab-title").append('<li  class="layui-this">' + outputTitle + '</li>');
-									$tab.find(".layui-tab-content").append('<div class="layui-tab-item layui-show" data-output="'+tableId+'"></div>');
-									first = false;
-								}else{
-									$tab.find(".layui-tab-title").append('<li>' + outputTitle + '</li>');
-									$tab.find(".layui-tab-content").append('<div class="layui-tab-item" data-output="'+tableId+'"></div>');
-								}
-								$table = $('<canvas width="677" height="200"/>').appendTo($(".test-window-container .output-container .layui-tab-item[data-output="+tableId+"]"));
-								$table.attr('id',tableId);
+								var $item = addTab(cell && cell.value || '输出-' + message.nodeId);
+								var $table = $('<canvas width="677" height="200"/>').appendTo($item);
+								tableMap[tableId] = {index:0};
 								tableMap[tableId].instance = new CanvasViewer({
-									element : document.getElementById(tableId),
+									element : $table[0],
+									onTrim : onTrim,
 									grid : true,
 									header : true,
 									style : {
@@ -1480,7 +1559,6 @@ function runSpider(debug, options){
 										onCanvasViewerClick(e,'表格');
 									}
 								})
-								var cols = [];
 								var texts = [new CanvasText({
 									text : '序号',
 									maxWidth : 100
@@ -1531,12 +1609,13 @@ function runSpider(debug, options){
 								text : event.timestamp,
 								color : defaultColor
 							}));
-							var temp = message.message.split("{}");
+							var temp = String(message.message == null ? "" : message.message).split("{}");
 							message.variables = message.variables || [];
 							for(var i=0,len=temp.length;i<len;i++){
 								if(temp[i]!=''){
 									texts.push(new CanvasText({
 										text : temp[i],
+										click : true,
 										color : defaultColor
 									}))
 								}
@@ -1565,49 +1644,7 @@ function runSpider(debug, options){
 							LogViewer.scrollTo(-1);
 						}else if(eventType == 'debug'){
 							$(".btn-resume").removeClass('disabled');
-							var type = message.event;
-							editor.selectCell(editor.graph.model.cells[message.nodeId]);
-							var selector;
-							if(type == 'transform-result'){
-								selector = '.properties-container [data-transform-result]';
-							}
-							if(type == 'request-result'){
-								$('.properties-container .layui-tab-title li:first').click();
-								selector = '.properties-container [data-request-debug="' + message.key + '"]';
-							}
-							if(type == 'request-parameter'){
-								$('.layui-tab-title li:eq(1)').click();
-							}
-							if(type == 'request-cookie'){
-								$('.layui-tab-title li:eq(2)').click();
-							}
-							if(type == 'request-header'){
-								$('.layui-tab-title li:eq(3)').click();
-							}
-							if(type == 'request-body'){
-								$('.layui-tab-title li:eq(4)').click();
-							}
-							if(type == 'common' || type == 'request-parameter' || type == 'request-header' || type == 'request-cookie'){
-								selector = '.layui-table-cell input[value='+message.key+']';
-							}
-							if($(selector).length == 0){
-								selector = '.properties-container input[name='+message.key+']';
-							}
-							if($(selector).length == 0){
-								selector = '.properties-container [codemirror='+message.key+']';
-							}
-							var o1 = $(selector).offset();
-							var $parent = $(".properties-container");
-							var o2 = $parent.offset();
-							if(o1.top > o2.top + $parent.height()){
-								$parent[0].scrollTop = o1.top - o2.top;
-							}
-							var value = message.value;
-							var isJson = value !== null && typeof value === 'object';
-							var tooltip = bindTooltip('<div class="message-content" tabindex="0"></div>',selector);
-							var content = $(tooltip.dom).find(".message-content")[0];
-							var text = isJson ? JSON.stringify(value, null, 2) : String(value);
-							renderCopyableValue(content, text, isJson ? value : null);
+							showDebugValue(message);
 						}
 					}
 				});
@@ -1615,23 +1652,55 @@ function runSpider(debug, options){
 		})
 	});
 }
-function bindTooltip(content,selector){
-	var dom = document.createElement('div');
-	var $target = $(selector);
-	var offset = $target.offset();
-	dom.className = 'spiderflow-debug-tooltip';
-	dom.style.bottom = ($("body").height() - offset.top) + 'px';
-	dom.style.left = (offset.left + $target.width() / 2) + 'px';
-	dom.innerHTML = '<div class="content">' + content + '</div>';
-	document.body.appendChild(dom);
-	$(selector).offset();
-	return {
-		dom : dom,
-		close : function(){
-			document.body.removeChild(dom);
+function showDebugValue(message){
+	var cell = editor.graph.model.cells[message.nodeId];
+	if(cell){ editor.selectCell(cell); }
+	var $panel = $('.properties-container');
+	var type = message.event;
+	var key = String(message.key);
+	var tabs = {'request-result':0,'request-parameter':1,'request-cookie':2,'request-header':3,'request-body':4};
+	var $target = $();
+	if(cell && $panel.attr('data-cellid') === String(message.nodeId)){
+		if(Object.prototype.hasOwnProperty.call(tabs,type)){
+			$panel.find('.layui-tab-title').first().children('li').eq(tabs[type]).click();
+		}
+		// 直接比较字段值，保留参数名中的点号、方括号和引号
+		if(type === 'transform-result'){
+			$target = $panel.find('[data-transform-result]');
+		}else if(type === 'request-result'){
+			$target = $panel.find('[data-request-debug]').filter(function(){
+				return this.getAttribute('data-request-debug') === key;
+			});
+		}else{
+			$target = $panel.find('.layui-table-cell input:visible').filter(function(){
+				return this.value === key;
+			});
+		}
+		if(!$target.length){
+			$target = $panel.find('input[name], [codemirror]').filter(function(){
+				return this.name === key || this.getAttribute('codemirror') === key;
+			});
 		}
 	}
-
+	$('.spiderflow-debug-tooltip').remove();
+	var $tooltip = $('<div class="spiderflow-debug-tooltip">').appendTo(document.body);
+	var $content = $('<div class="content">').appendTo($tooltip);
+	$('<strong>').text(key).appendTo($content);
+	var $value = $('<div class="message-content" tabindex="0">').appendTo($content);
+	var value = message.value;
+	var isJson = value !== null && typeof value === 'object';
+	renderCopyableValue($value[0],isJson ? JSON.stringify(value,null,2) : String(value),isJson ? value : null);
+	// 节点配置可能仍在异步加载，此时独立展示断点值
+	var target = $target.filter(':visible')[0];
+	if(target){ target.scrollIntoView({block:'nearest'}); }
+	var rect = target && target.getBoundingClientRect();
+	var left = rect ? rect.left + rect.width / 2 : 12;
+	var top = rect ? rect.top - $tooltip.outerHeight() : 60;
+	$tooltip.css({
+		position:'fixed',
+		left:Math.max(4,Math.min(left,window.innerWidth - $tooltip.outerWidth() - 8)),
+		top:Math.max(4,Math.min(top,window.innerHeight - $tooltip.outerHeight() - 8))
+	});
 }
 function renderCopyableValue(container,text,json){
 	var button = document.createElement('button');
@@ -1716,11 +1785,16 @@ function createWebSocket(options){
 	}
 	socket.onclose = function(){
 		if(socket !== window.socket){ return; }
+		if(options.onclose){ options.onclose(); }
 		editorTools.finished(null);
 		$('.btn-test,.btn-debug').removeClass('disabled');
 		$('.btn-stop,.btn-resume').addClass('disabled');
 	};
-	if(socket === options.reuse){ setTimeout(options.onopen,0); }
+	if(socket === options.reuse){
+		setTimeout(function(){
+			if(socket.readyState === 1 && socket.onopen === options.onopen){ options.onopen(); }
+		},0);
+	}
 	return socket;
 }
 

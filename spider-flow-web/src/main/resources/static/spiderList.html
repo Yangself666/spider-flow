@@ -6,6 +6,7 @@
 	<link rel="stylesheet" href="js/layui/css/layui.css" />
 	<link rel="stylesheet" href="css/layui-blue.css" />
 	<script type="text/javascript" src="js/layui/layui.all.js" ></script>
+	<script type="text/javascript" src="js/common.js"></script>
 </head>
 <body style="padding:5px;">
 <div class="layui-form-item">
@@ -45,21 +46,22 @@
 			title : '爬虫名称',
 			field : 'name',
 			templet : function(row){
-				return '<a class="layui-btn layui-btn-sm btn-details" data-name="'+row.name+'" data-id="'+row.id+'">'+row.name+'</a>';
+				var name = sf.escapeHtml(row.name);
+				return '<a class="layui-btn layui-btn-sm btn-details" data-name="'+name+'" data-id="'+row.id+'">'+name+'</a>';
 			}
 		},{
 			title : 'cron',
 			field : 'cron',
 			width : 80,
 			templet : function(row){
-				return '<a class="layui-btn layui-btn-sm btn-edit-cron" data-id="'+row.id+'" data-cron="'+row.cron+'">'+(row.cron || '编辑cron')+'</a>';
+				return '<a class="layui-btn layui-btn-sm btn-edit-cron" data-id="'+row.id+'" data-cron="'+sf.escapeHtml(row.cron)+'">'+sf.escapeHtml(row.cron || '编辑cron')+'</a>';
 			}
 		},{
 			title : '定时/长任务',
 			field : 'enabled',
 			width : 105,
 			templet : function(row){
-				return '<input type="checkbox" data-cron="'+(row.cron||'')+'" name="switch" lay-skin="switch" lay-text="定时|长任务" value="'+row.id+'" '+(row.enabled == 1 ? 'checked':'')+'>';
+				return '<input type="checkbox" data-cron="'+sf.escapeHtml(row.cron)+'" name="switch" lay-skin="switch" lay-text="定时|长任务" value="'+row.id+'" '+(row.enabled == 1 ? 'checked':'')+'>';
 			}
 		},{
 			title : '创建时间',
@@ -192,9 +194,9 @@
 			layui.layer.close(index);
 		})
 	}).on('click','.btn-task',function(){
-		parent.openTab($(this).data('name') + '-任务详情',$(this).data('id') + '-task','task.html?id=' + $(this).data('id') + '&name=' + encodeURIComponent(encodeURIComponent($(this).data('name'))));
+		parent.openTab($(this).attr('data-name') + '-任务详情',$(this).data('id') + '-task','task.html?id=' + $(this).data('id') + '&name=' + encodeURIComponent(encodeURIComponent($(this).attr('data-name'))));
 	}).on('click','.btn-log',function(){
-		parent.openTab($(this).data('name') + '-日志',$(this).data('id') + '-log','log.html?id=' + $(this).data('id'));
+		parent.openTab($(this).attr('data-name') + '-日志',$(this).data('id') + '-log','log.html?id=' + $(this).data('id'));
 	}).on('click','.btn-edit-cron',function(){
 		var id = $(this).data('id');
 		var value = $(this).data('cron') || '';
@@ -207,7 +209,7 @@
 			content: 'editCron.html?id=' + id + '&cron=' + value
 		});
 	}).on('click','.btn-details',function () {
-		parent.openTab($(this).data('name') +'-编辑',$(this).data('id') + '-edit','editor.html?id='+$(this).data('id'));
+		parent.openTab($(this).attr('data-name') +'-编辑',$(this).data('id') + '-edit','editor.html?id='+$(this).data('id'));
 	}).on('click','.btn-notice',function () {
 		var id = $(this).data('id');
 		parent.$table = $table;
@@ -221,13 +223,13 @@
 	})
 </script>
 <script type="text/html" id="execute-count">
-	<a class="layui-btn layui-btn-sm btn-task" data-name="{{d.name}}" data-id="{{d.id}}">{{d.running || 0}}/{{d.executeCount || 0}}</a>
+	<a class="layui-btn layui-btn-sm btn-task" data-name="{{sf.escapeHtml(d.name)}}" data-id="{{d.id}}">{{d.running || 0}}/{{d.executeCount || 0}}</a>
 </script>
 <script type="text/html" id="buttons">
-	<a class="layui-btn layui-btn-sm btn-details" data-id="{{d.id}}" data-name="{{d.name}}" title="查看"><i class="layui-icon">&#xe615;</i></a>
+	<a class="layui-btn layui-btn-sm btn-details" data-id="{{d.id}}" data-name="{{sf.escapeHtml(d.name)}}" title="查看"><i class="layui-icon">&#xe615;</i></a>
 	<a class="layui-btn layui-btn-sm btn-notice" data-id="{{d.id}}" title="通知设置"><i class="layui-icon">&#xe667;</i></a>
 	<a class="layui-btn layui-btn-sm btn-run" data-id="{{d.id}}" title="手动运行"><i class="layui-icon">&#xe623;</i></a>
-	<a class="layui-btn layui-btn-sm btn-log" data-name="{{d.name}}" data-id="{{d.id}}" title="日志"><i class="layui-icon">&#xe60e;</i></a>
+	<a class="layui-btn layui-btn-sm btn-log" data-name="{{sf.escapeHtml(d.name)}}" data-id="{{d.id}}" title="日志"><i class="layui-icon">&#xe60e;</i></a>
 	<button type="button" class="layui-btn layui-btn-sm btn-copy" data-id="{{d.id}}" title="复制爬虫" aria-label="复制爬虫"><i class="layui-icon layui-icon-file-b" aria-hidden="true"></i></button>
 	<a class="layui-btn layui-btn-sm btn-remove" data-id="{{d.id}}" title="删除"><i class="layui-icon">&#xe640;</i></a>
 </script>

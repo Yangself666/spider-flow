@@ -1,7 +1,7 @@
 function LogViewer(options){
     options = options || {};
     this.element = options.element;
-    this.maxLines = options.maxLines || 10;
+    this.maxLines = Math.max(1, options.maxLines || 10);
     this.onSearchFinish = options.onSearchFinish || function(){};
     this.bufferSize = this.maxLines * 10;
     this.logId = options.logId;
@@ -19,13 +19,18 @@ function LogViewer(options){
 LogViewer.prototype.init = function(callback){
     var _this = this;
     _this.index = -1;
+    this.lastSearch = null;
     this.autoLoad(callback);
 }
 LogViewer.prototype.autoLoad = function(callback){
     var _this = this;
     this.loadLines(this.maxLines,function(hasData){
+        if(!hasData){
+            if(callback){ callback(false); }
+            return;
+        }
         if(_this.reversed){
-            _this.displayIndex = _this.buffer.length - _this.maxLines;
+            _this.displayIndex = Math.max(0, _this.buffer.length - _this.maxLines);
         }else{
             _this.displayIndex = 0;
         }
@@ -41,35 +46,63 @@ LogViewer.prototype.render = function(lines){
     this.firstTo = lines[0].to;
     this.lastFrom = lines[lines.length - 1].from;
     this.lastTo = lines[lines.length - 1].to;
-    var html = [];
-    if(this.reversed){
-        lines = lines.reverse();
-    }
-    var find = this.keywords === undefined || this.keywords === '';
-    var regx = new RegExp('(' + this.keywords + ')',this.matchcase ? "ig" : "g");
-    for (var i = 0; i < lines.length; i++) {
-        var text = lines[i].text;
-        if(find == false && (find = text.match(regx))){
-            text = text.replace(regx,'b4430885ba83495_$1_88d1220d37eac831d');
+    // 搜索方向决定高亮哪一行，日志内容始终作为文本插入
+    var pattern;
+    if(this.keywords){
+        var query = this.regx ? this.keywords : this.keywords.replace(/[.*+?^$()|[\]\\]/g,'\\$&');
+        try {
+            pattern = new RegExp(query,this.matchcase ? 'g' : 'gi');
+        } catch (ignored) {
+            // 服务端支持的部分 Java 正则无法在浏览器中高亮
         }
-        //转义html
-        text = text.replace(/</g,'&lt;');
-        //搜索关键词高亮
-        text = text.replace(/b4430885ba83495_(.*?)_88d1220d37eac831d/g,'<em class="search-finded">$1</em>');
-        html.push('<div class="log-row">' + text + '</div>');
     }
-    if(this.reversed){
-        html = html.reverse();
+    var fragment = document.createDocumentFragment();
+    var rows = lines.map(function(line){
+        var row = document.createElement('div');
+        row.className = 'log-row';
+        row.textContent = line.text;
+        fragment.appendChild(row);
+        return row;
+    });
+    if(pattern){
+        if(this.reversed){ rows.reverse(); }
+        rows.some(function(row){
+            var text = row.textContent;
+            var offset = 0;
+            for(var match of text.matchAll(pattern)){
+                if(!match[0]){ continue; }
+                if(!offset){ row.textContent = ''; }
+                row.appendChild(document.createTextNode(text.slice(offset,match.index)));
+                var highlight = document.createElement('em');
+                highlight.className = 'search-finded';
+                highlight.textContent = match[0];
+                row.appendChild(highlight);
+                offset = match.index + match[0].length;
+            }
+            if(offset){ row.appendChild(document.createTextNode(text.slice(offset))); }
+            return offset > 0;
+        });
     }
-    this.element.html(html.join(''));
+    this.element.empty().append(fragment);
 }
 LogViewer.prototype.search = function(reversed){
     if(reversed === undefined){
         reversed = this.reversed;
     }
-    this.index = reversed ? this.lastFrom : this.firstTo;
+    // 新条件从文件边界开始，切换方向时从上次命中行继续
+    this.reversed = reversed;
+    var query = JSON.stringify([this.keywords,this.matchcase,this.regx]);
+    var previous = this.lastSearch;
+    this.index = previous && previous.query === query ? (reversed ? previous.from : previous.to) : -1;
     var _this = this;
     this.autoLoad(function(hasData){
+        if(hasData){
+            _this.lastSearch = {
+                query : query,
+                from : reversed ? _this.lastFrom : _this.firstFrom,
+                to : reversed ? _this.lastTo : _this.firstTo
+            };
+        }
         _this.onSearchFinish(hasData);
     });
 }
@@ -103,12 +136,14 @@ LogViewer.prototype.initEvent = function(){
 }
 LogViewer.prototype.setOptions = function(key,value){
     var _this = this;
+    if(key !== 'reversed' && _this[key] !== value){ this.lastSearch = null; }
     _this[key] = value;
 }
 LogViewer.prototype.scroll = function(reversed,count){
     var _this = this;
     _this.reversed = reversed;
-    var ignore = false;
+    this.lastSearch = null;
+    if(!this.buffer.length){ return; }
     if(reversed){
         if(this.displayIndex == 0){
             this.index = this.buffer[0].from;
@@ -118,7 +153,7 @@ LogViewer.prototype.scroll = function(reversed,count){
                 }
             },false);
         }else{
-            _this.displayIndex-=count;
+            _this.displayIndex = Math.max(0,this.displayIndex - count);
         }
     }else{
         if(this.displayIndex + this.maxLines >= this.buffer.length){
@@ -129,7 +164,7 @@ LogViewer.prototype.scroll = function(reversed,count){
                 }
             },false);
         }else{
-            _this.displayIndex+=count;
+            _this.displayIndex = Math.min(this.buffer.length - this.maxLines,this.displayIndex + count);
         }
     }
     this.render(this.buffer.slice(this.displayIndex,this.displayIndex + this.maxLines));
@@ -157,11 +192,20 @@ LogViewer.prototype.loadLines = function(count,callback,async){
         },
         dataType : 'json',
         success : function(json){
+            if(json && json.code < 0){
+                layui.layer.msg(sf.escapeHtml(json.message));
+                return;
+            }
             var hasData = json&&json.data&&json.data.length > 0;
             if(hasData){
                 _this.buffer = json.data;
             }
             callback && callback(hasData);
+        },
+        error : function(){
+            layui.layer.msg('读取日志失败，请重试');
+        },
+        complete : function(){
             _this.loading = false;
         }
     })

@@ -209,8 +209,7 @@
                 viewer.setOptions('regx',$('#regx').is(':checked'));
                 viewer.setOptions('reversed',$('#reversed').is(':checked'));
             }
-            var time;
-            $('.toolbox-container').on('keydown','.input-text',function(e){
+            $('.toolbox-container').on('input','.input-text',setOptions).on('keydown','.input-text',function(e){
                 setOptions();
                 if(e.keyCode === 13){
                     viewer.search();

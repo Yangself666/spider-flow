@@ -73,6 +73,7 @@ public class WebSocketEditorServer {
         if(!Set.of("request","variable","extract","transform","branch","executeSql","output","function").contains(shape)){
             throw new IllegalArgumentException("请选择请求、数据处理、判断或输出节点");
         }
+        run.previewResult(target);
         if("until".equals(mode)){
             snapshot = null;
             run.stopAt(target, input -> snapshot = new Snapshot(target.getNodeId(), shape, input,

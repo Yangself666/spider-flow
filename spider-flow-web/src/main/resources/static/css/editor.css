@@ -186,8 +186,33 @@ html,body{
 	/*border-left: 1px solid #ccc;*/
 }
 
-.test-window-container .output-container{
-	/* height: 320px; */
+.test-window-container .node-result{
+	height: 200px;
+	overflow: auto;
+	padding: 0 10px;
+	color: #555;
+}
+.node-result button{
+	display: flex;
+	width: 100%;
+	padding: 7px 4px;
+	border: 0;
+	border-bottom: 1px solid #eee;
+	background: transparent;
+	text-align: left;
+	cursor: pointer;
+}
+.node-result button:hover, .node-result button:focus{
+	background: #f2f8f7;
+}
+.node-result strong, .node-result span{
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.node-result strong{
+	flex: 0 0 28%;
+	color: #00796b;
 }
 .test-window-container .log-container{
 	border: 1px solid #ccc;
@@ -421,9 +446,9 @@ html,body{
 	box-shadow : 2px 0px 5px 1px rgba(0, 0, 0, 0.6)
 }
 .spiderflow-debug-tooltip .content{
-	max-height: 500px;
+	max-height: min(500px, calc(100vh - 32px));
 	overflow: auto;
-	max-width: 500px;
+	max-width: min(500px, calc(100vw - 32px));
 }
 .spiderflow-debug-tooltip .content::-webkit-scrollbar {
 	width: 5px;

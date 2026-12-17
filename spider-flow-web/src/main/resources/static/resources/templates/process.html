@@ -16,7 +16,7 @@
     			<div class="layui-input-block">
     				<select name="flowId">
     					{{# layui.each(d.flows,function(index,flow){ }}
-    						<option value="{{=flow.id}}" {{flow.id == d.data.object.flowId ? 'selected': ''}}>{{flow.name}}</option>
+						<option value="{{=flow.id}}" {{flow.id == d.data.object.flowId ? 'selected': ''}}>{{sf.escapeHtml(flow.name)}}</option>
     					{{# }) }}
     				</select>
     			</div>

@@ -18,9 +18,9 @@
 					<div class="layui-form-item">
 						<label class="layui-form-label">数据源</label>
 						<div class="layui-input-block">
-							<select name="datasourceId">
+							<select name="datasourceId" data-selected="{{=d.data.object.datasourceId}}">
 								{{# layui.each(d.datasources,function(index,datasource){ }}
-								<option value="{{=datasource.id}}" {{datasource.id == d.data.object.datasourceId ? 'selected': ''}}>{{datasource.name}}</option>
+								<option value="{{=datasource.id}}" {{datasource.id == d.data.object.datasourceId ? 'selected': ''}}>{{sf.escapeHtml(datasource.name)}}</option>
 								{{# }) }}
 							</select>
 						</div>
@@ -67,18 +67,5 @@
   </div>
 </div>
 <script>
-	$.ajax({
-		url : 'datasource/all',
-		success : function(datasources){
-			for(var i =0;i<datasources.length;i++){
-				var ds = datasources[i];
-				$('select[name=datasourceId]').append('<option value="'+ds.id+'">'+ds.name+'</option>');
-			}
-			layui.form.render();
-			var selectDataSourceId = '{{=d.data.object.datasourceId}}';
-			if(selectDataSourceId != ''){
-				$('.layui-form-select dd[lay-value='+selectDataSourceId+']').trigger('click');
-			}
-		}
-	})
+	loadDataSources($('.properties-container select[name=datasourceId]'));
 </script>

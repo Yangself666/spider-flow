@@ -6,6 +6,7 @@
 	<link rel="stylesheet" href="js/layui/css/layui.css" />
 	<link rel="stylesheet" href="css/layui-blue.css" />
 	<script type="text/javascript" src="js/layui/layui.all.js" ></script>
+	<script type="text/javascript" src="js/common.js"></script>
 </head>
 <body style="padding:5px;">
 <div class="layui-form-item">
@@ -41,10 +42,12 @@
 			align : 'center'
 		},{
 			title : '函数名称',
-			field : 'name'
+			field : 'name',
+			templet : sf.textColumn('name')
 		},{
 			title : '函数参数',
 			field : 'parameter',
+			templet : sf.textColumn('parameter')
 		},{
 			title : '操作',
 			width : 120,

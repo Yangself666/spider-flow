@@ -7,7 +7,7 @@ window.cancelAnimationFrame=window.cancelAnimationFrame || window.webkitCancelAn
 var canvas = document.getElementById('logviewer');
 function CanvasText(options){
 	options = options || {};
-	this.maxWidth = options.maxWidth || 2147483648;
+	this.maxWidth = options.maxWidth || 2000;
 	this.color = options.color;
 	this.text = options.text === undefined || options.text === null ? '': options.text.toString();
 	this.click = options.click;
@@ -23,6 +23,10 @@ function CanvasViewer(options){
 	this.context.textBaseline = this.style.textBaseLine || 'middle';
 	this.lines = [];
 	this.sourceLines = [];
+	this.maxLines = 2000;
+	this.maxChars = 4 * 1024 * 1024;
+	this.charCount = 0;
+	this.onTrim = options.onTrim || function(){};
 	this.lineHeight = 24;
 	this.maxRows = Math.ceil(this.canvas.height  / this.lineHeight);
 	this.scrollHeight = this.canvas.height;
@@ -49,7 +53,7 @@ function CanvasViewer(options){
 		var _hover = false;
 		if(x < _this.canvas.width - 8 && y < _this.canvas.height - 8){
 			var row = _this.startIndex + parseInt(y / _this.lineHeight) + (y % _this.lineHeight == 0 ? 0 : 1) - 1;
-			var texts = _this.lines[row];
+			var texts = _this.lines[_this.header && y < _this.lineHeight ? 0 : row];
 			if(texts){
 				for(var i =0,len = texts.length;i<len;i++){
 					var text = texts[i];
@@ -108,7 +112,7 @@ function CanvasViewer(options){
 		if(x < _this.canvas.width - 8 && y < _this.canvas.height - 8){
 			var row = _this.startIndex + parseInt(y / _this.lineHeight) + (y % _this.lineHeight == 0 ? 0 : 1) - 1;
 			var _hover = false;
-			var texts = _this.lines[row];
+			var texts = _this.lines[_this.header && y < _this.lineHeight ? 0 : row];
 			if(texts){
 				for(var i =0,len = texts.length;i<len;i++){
 					var text = texts[i];
@@ -129,10 +133,33 @@ function CanvasViewer(options){
 }
 CanvasViewer.prototype.destory = function(){
 	cancelAnimationFrame(this.animateIndex);
-	this.texts = null;
+	this.clear();
+}
+CanvasViewer.prototype.clear = function(){
+	this.sourceLines = [];
+	this.lines = [];
+	this.charCount = 0;
+	this.startIndex = 0;
+	this.startX = 5;
+	this.colsOffsetX = [0];
+	this.maxWidth = this.canvas.width - 8;
+	this.filterText = '';
 }
 CanvasViewer.prototype.append = function(texts){
+	texts.charCount = texts.reduce(function(count,item){ return count + item.text.length; },0);
+	this.charCount += texts.charCount;
 	this.sourceLines.push(texts);
+	// 按原始行数和文本量回收缓存，始终保留表头和最新一行的完整内容
+	var first = this.header ? 1 : 0;
+	var trimmed = false;
+	while(this.sourceLines.length > first + 1 &&
+			(this.sourceLines.length > this.maxLines + first || this.charCount > this.maxChars)){
+		var removed = this.sourceLines.splice(first,1)[0];
+		this.charCount -= removed.charCount;
+		if(this.lines[first] === removed){ this.lines.splice(first,1); }
+		trimmed = true;
+	}
+	if(trimmed){ this.onTrim(); }
 	if(this.filterLine(texts)){
 		this.calcMaxWidth(texts);
 		this.lines.push(texts);
@@ -146,7 +173,7 @@ CanvasViewer.prototype.calcMaxWidth = function(texts){
 		if(text.maxWidth > 0){
 			w = this._drawLongText(text.text,0,0,text.maxWidth,true);
 		}else{
-			w = this.context.measureText(content).width;
+			w = this.context.measureText(text.text).width;
 		}
 		this.colsOffsetX[i] = Math.max(this.colsOffsetX[i] || 0,w);
 		width += ((this.grid ? this.colsOffsetX[i] : 0) ||  w);
@@ -158,7 +185,7 @@ CanvasViewer.prototype.filter = function(content){
 	var nLines = [];
 	for(var i=0,len = this.sourceLines.length;i<len;i++){
 		var sourceLine = this.sourceLines[i];
-		if(this.filterLine(this.sourceLines[i],content)){
+		if((this.header && i === 0) || this.filterLine(sourceLine)){
 			this.calcMaxWidth(sourceLine);
 			nLines.push(sourceLine);
 		}
@@ -283,10 +310,11 @@ CanvasViewer.prototype.redraw = function(){
 			var text = texts[j];
 			var content = text.text;
 			this.context.fillStyle = text.color || 'black';
-			var width = this.context.measureText(content).width;
+			var width;
 			if(text.maxWidth > 0){
 				width = this._drawLongText(content,x,y,text.maxWidth);
 			}else{
+				width = this.context.measureText(content).width;
 				this.context.fillText(content,x,y);
 			}
 			text.startX = x;

@@ -50,6 +50,27 @@ final class ExecutionTrace {
 		};
 	}
 
+	Map<String, Object> result(Map<String, Object> before, Map<String, Object> output, Throwable failure) {
+		Map<String, Object> result = new LinkedHashMap<>();
+		if(failure != null){
+			result.put("error", describe(failure));
+		}
+		try {
+			// 新增和替换的变量优先，避免上游的大响应占满预览额度
+			Map<String, Object> ordered = new LinkedHashMap<>();
+			output.forEach((key, value) -> {
+				if(!before.containsKey(key) || before.get(key) != value){
+					ordered.put(key, value);
+				}
+			});
+			ordered.putAll(output);
+			result.put("variables", new Snapshot(true).value(ordered, 0));
+		} catch (RuntimeException e) {
+			result.put("variables", Map.of("提示", "变量暂不可预览"));
+		}
+		return result;
+	}
+
 	void edge(SpiderNode from, SpiderNode to, String condition, String status, Throwable failure) {
 		int id = nextEvent();
 		if(id == 0){
@@ -93,7 +114,7 @@ final class ExecutionTrace {
 
 	private Object sample(Object value) {
 		try {
-			return new Snapshot().value(value, 0);
+			return new Snapshot(false).value(value, 0);
 		} catch (RuntimeException e) {
 			return "变量暂不可预览";
 		}
@@ -108,8 +129,15 @@ final class ExecutionTrace {
 	}
 
 	private static class Snapshot {
-		private int remaining = VALUE_LIMIT;
-		private int textRemaining = SNAPSHOT_TEXT_LIMIT;
+		private final boolean detailed;
+		private int remaining;
+		private int textRemaining;
+
+		Snapshot(boolean detailed) {
+			this.detailed = detailed;
+			remaining = detailed ? 500 : VALUE_LIMIT;
+			textRemaining = detailed ? 65536 : SNAPSHOT_TEXT_LIMIT;
+		}
 
 		Object value(Object value, int depth) {
 			remaining--;
@@ -125,11 +153,21 @@ final class ExecutionTrace {
 				return shorten(value.toString());
 			}
 			if(value instanceof SpiderResponse response){
-				// 响应摘要使用元数据，正文由已有请求调试功能按需读取
-				return Map.of("statusCode", response.getStatusCode(),
-						"contentType", shorten(Objects.toString(response.getContentType(), "")));
+				Map<String, Object> info = new LinkedHashMap<>();
+				info.put("statusCode", response.getStatusCode());
+				info.put("contentType", shorten(Objects.toString(response.getContentType(), "")));
+				if(detailed && depth == 1){
+					try {
+						byte[] body = response.getBytes();
+						info.put("html", body != null && body.length > 1024 * 1024
+								? "响应超过 1 MiB，已省略正文" : previewText(Objects.toString(response.getHtml(), "")));
+					} catch (RuntimeException e) {
+						info.put("html", "响应正文暂不可预览");
+					}
+				}
+				return info;
 			}
-			if(depth >= 3){
+			if(depth >= (detailed ? 6 : 3)){
 				return "[" + value.getClass().getSimpleName() + "]";
 			}
 			if(value instanceof Map<?, ?> map){
@@ -182,12 +220,12 @@ final class ExecutionTrace {
 		}
 
 		private String previewText(String text) {
-			int end = Math.min(text.length(), Math.min(TEXT_LIMIT, textRemaining));
+			int end = Math.min(text.length(), Math.min(detailed ? 32768 : TEXT_LIMIT, textRemaining));
 			if(end > 0 && end < text.length() && Character.isHighSurrogate(text.charAt(end - 1))){
 				end--;
 			}
 			textRemaining -= end;
-			return end == text.length() ? text : text.substring(0, end) + "…";
+			return end == text.length() ? text : text.substring(0, end) + (detailed ? "…（已截断）" : "…");
 		}
 
 		private void addRemainder(List<Object> values, int size) {

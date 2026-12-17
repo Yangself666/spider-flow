@@ -11,7 +11,7 @@
 			<div class="layui-col-md4">
 				<label class="layui-form-label">爬虫名称</label>
 				<div class="layui-input-block">
-					<input type="text" name="spiderName" placeholder="请输入爬虫名称" autocomplete="off" class="layui-input" value="{{d.data.object.spiderName || '未定义名称'}}">
+					<input type="text" name="spiderName" placeholder="请输入爬虫名称" autocomplete="off" class="layui-input" value="{{sf.escapeHtml(d.data.object.spiderName || '未定义名称')}}">
 				</div>
 			</div>
 			<div class="layui-col-md4">

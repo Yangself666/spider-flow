@@ -10,6 +10,7 @@ import jakarta.websocket.Session;
 import java.io.IOException;
 import java.util.Date;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.BiConsumer;
 
@@ -29,6 +30,7 @@ public class SpiderWebSocketContext extends SpiderContext {
     private int pages = 2;
     private int rows = 10;
     private SpiderNode target;
+    private final AtomicReference<SpiderNode> resultTarget = new AtomicReference<>();
     private final Set<SpiderNode> dependencies = Collections.newSetFromMap(new IdentityHashMap<>());
     private Consumer<Map<String, Object>> capture;
 
@@ -36,6 +38,10 @@ public class SpiderWebSocketContext extends SpiderContext {
         this.preview = preview;
         this.pages = pages;
         this.rows = rows;
+    }
+
+    public void previewResult(SpiderNode node) {
+        resultTarget.set(node);
     }
 
     public void stopAt(SpiderNode target, Consumer<Map<String, Object>> capture) {
@@ -82,7 +88,7 @@ public class SpiderWebSocketContext extends SpiderContext {
         return rows;
     }
 
-    private final transient ExecutionTrace trace = new ExecutionTrace(this::writeTrace);
+    private final transient ExecutionTrace trace = new ExecutionTrace(event -> writePreview("trace", event));
 
     private Object lock = new Object();
 
@@ -128,7 +134,9 @@ public class SpiderWebSocketContext extends SpiderContext {
     @Override
     public BiConsumer<Map<String, Object>, Throwable> beginNodeTrace(SpiderNode node, Map<String, Object> variables) {
         var event = trace.beginNode(node, variables);
-        if(node != target){
+        // 结果只展示目标节点首次执行，继续执行时仍允许下游正常运行
+        boolean previewNode = resultTarget.compareAndSet(node, null);
+        if(!previewNode && node != target){
             return event;
         }
         // 仅保留选中节点首次执行前的输入，子流程中的同名节点通过对象身份区分
@@ -146,9 +154,16 @@ public class SpiderWebSocketContext extends SpiderContext {
                 capture = null;
             }
         }
+        Map<String, Object> before = new HashMap<>(variables);
         return (output, failure) -> {
             if(event != null){
                 event.accept(output, failure);
+            }
+            if(previewNode){
+                writePreview("nodeResult", trace.result(before, output, failure));
+            }
+            if(node != target){
+                return;
             }
             if(failure != null){
                 setFailure(new IllegalStateException("测试节点执行失败：" + failure.getMessage(), failure));
@@ -163,9 +178,9 @@ public class SpiderWebSocketContext extends SpiderContext {
         trace.edge(from, to, condition, status, failure);
     }
 
-    private void writeTrace(Map<String, Object> event) {
+    private void writePreview(String type, Map<String, Object> event) {
         try {
-            sendText(JSON.toJSONString(new WebSocketEvent<>("trace", event), JSONWriter.Feature.WriteNulls));
+            sendText(JSON.toJSONString(new WebSocketEvent<>(type, event), JSONWriter.Feature.WriteNulls));
         } catch (IOException | RuntimeException ignored) {
         }
     }

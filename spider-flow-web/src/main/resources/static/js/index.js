@@ -25,9 +25,9 @@ function openTab(title,id,href){
 		var index = $dom.find("[lay-id="+id+"]").index();
 		$dom.find(".layui-tab-content .layui-tab-item").eq(index).find("iframe").attr("src",href);
 	}else{
-		var html  = '<iframe src="'+href+'" width="100%" height="100%" scrolling="yes" frameborder="0"></iframe>';
+		var html  = '<iframe src="'+sf.escapeHtml(href)+'" width="100%" height="100%" scrolling="yes" frameborder="0"></iframe>';
 		layui.element.tabAdd('admin-tab',{
-			title:title,
+			title:sf.escapeHtml(title),
 			content:html,
 			id:id,
 		});
@@ -39,7 +39,7 @@ $(function(){
 		url:'spider/pluginConfigs',
 		success:function(data){
 			for(var i =0;i<data.length;i++){
-				$(".menu-list .layui-nav-tree").append('<li class="layui-nav-item layui-nav-itemed"><a data-link="'+data[i].url+'" title="'+data[i].name+'">'+data[i].name+'</a></li>');
+				$(".menu-list .layui-nav-tree").append('<li class="layui-nav-item layui-nav-itemed"><a data-tab-id="plugin-'+i+'" data-link="'+sf.escapeHtml(data[i].url)+'" title="'+sf.escapeHtml(data[i].name)+'">'+sf.escapeHtml(data[i].name)+'</a></li>');
 			}
 			layui.element.init();
 			initMenu();
@@ -54,8 +54,9 @@ function initMenu() {
 	}).on('click','.menu-list a',function(){
 		var href = $(this).data('link');
 		if(href){
-			var title = $(this).html();
-			openTab(title, title, href);
+			var title = $(this).text().trim();
+			var tabId = $(this).attr('data-tab-id') || title;
+			openTab(title, tabId, href);
 			return false;
 		}
 	}).on('click','.layui-layout-right .layui-nav-child a',function(e){

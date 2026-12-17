@@ -6,6 +6,7 @@
 	<link rel="stylesheet" href="js/layui/css/layui.css" />
 	<link rel="stylesheet" href="css/layui-blue.css" />
 	<script type="text/javascript" src="js/layui/layui.all.js" ></script>
+	<script type="text/javascript" src="js/common.js"></script>
 </head>
 <body style="padding:5px;">
 <a class="layui-btn layui-btn-sm layui-btn-normal" href="variable-edit.html"><i class="layui-icon">&#xe654;</i> 添加变量</a>
@@ -32,13 +33,16 @@
 			align : 'center'
 		},{
 			title : '变量名',
-			field : 'name'
+			field : 'name',
+			templet : sf.textColumn('name')
 		},{
 			title : '变量值',
-			field : 'value'
+			field : 'value',
+			templet : sf.textColumn('value')
 		},{
 			title : '变量描述',
-			field : 'description'
+			field : 'description',
+			templet : sf.textColumn('description')
 		},{
 			title : '创建时间',
 			width : 160,

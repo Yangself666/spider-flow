@@ -63,9 +63,10 @@ public class RandomAccessFileReader implements Closeable {
 	 */
 	public List<Line> readLine(int n, String keywords, boolean matchcase, boolean regx) throws IOException {
 		List<Line> lines = new ArrayList<>(n);
-		long lastCRLFIndex = reversed ? this.index : (this.index > 0 ? this.index + 1 : -1);
+		long lastCRLFIndex = reversed ? this.index : (this.index > 0 ? this.index : -1);
 		boolean find = keywords == null || keywords.isEmpty();
-		Pattern pattern = regx && !find ? Pattern.compile(keywords) : null;
+		int flags = matchcase ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+		Pattern pattern = find ? null : Pattern.compile(keywords, flags | (regx ? 0 : Pattern.LITERAL));
 		while (n > 0) {
 			byte[] buf = reversed ? new byte[(int) Math.min(this.bufSize, this.index)] : new byte[this.bufSize];
 			if (this.reversed) {
@@ -85,7 +86,7 @@ public class RandomAccessFileReader implements Closeable {
 						long fromIndex = reversed ? this.index + readIndex : lastCRLFIndex;    //计算起止位置
 						long endIndex = reversed ? lastCRLFIndex : this.index + readIndex;    //计算终止位置
 						Line line = readLine(fromIndex + 1, endIndex);    //取出文本
-						if (find || (find = (pattern == null ? find(line.getText(), keywords, matchcase) : find(line.getText(), pattern)))) {    //定位查找，使被查找的行始终在第一行
+						if (find || (find = pattern.matcher(line.getText()).find())) {    //定位查找，使被查找的行始终在第一行
 							if (reversed) {
 								lines.add(0, line);    //反向查找时，插入到List头部
 							} else {
@@ -98,21 +99,21 @@ public class RandomAccessFileReader implements Closeable {
 				}
 			}
 			if (!reversed) {
-				this.index += buf.length;
+				this.index += len;
 			}
 		}
-		if (reversed && n > 0 && lastCRLFIndex > 1 && (find || lines.size() > 0)) {
-			lines.add(0, readLine(0, lastCRLFIndex));
+		// 文件首行和未以换行符结尾的末行也参与搜索
+		if (n > 0) {
+			long from = reversed ? 0 : lastCRLFIndex + 1;
+			long to = reversed ? lastCRLFIndex : this.index;
+			if (from < to) {
+				Line line = readLine(from, to);
+				if (find || pattern.matcher(line.getText()).find()) {
+					lines.add(reversed ? 0 : lines.size(), line);
+				}
+			}
 		}
 		return lines;
-	}
-
-	private boolean find(String text, String keywords, boolean matchcase) {
-		return matchcase ? text.contains(keywords) : text.toLowerCase().contains(keywords.toLowerCase());
-	}
-
-	private boolean find(String text, Pattern pattern) {
-		return pattern.matcher(text).find();
 	}
 
 	/**

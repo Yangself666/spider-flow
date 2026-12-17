@@ -6,6 +6,7 @@
 	<link rel="stylesheet" href="js/layui/css/layui.css" />
 	<link rel="stylesheet" href="css/layui-blue.css" />
 	<script type="text/javascript" src="js/layui/layui.all.js" ></script>
+	<script type="text/javascript" src="js/common.js"></script>
 </head>
 <body style="padding:5px;">
 <a class="layui-btn layui-btn-sm layui-btn-normal" href="datasource-edit.html"><i class="layui-icon">&#xe654;</i> 添加数据源</a>
@@ -32,10 +33,12 @@
 			align : 'center'
 		},{
 			title : '数据源名称',
-			field : 'name'
+			field : 'name',
+			templet : sf.textColumn('name')
 		},{
 			title : '驱动',
 			field : 'driverClassName',
+			templet : sf.textColumn('driverClassName')
 		},{
 			title : '创建时间',
 			width : 160,

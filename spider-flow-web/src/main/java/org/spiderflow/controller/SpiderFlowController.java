@@ -40,6 +40,7 @@ import java.io.RandomAccessFile;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
 
 /**
@@ -202,6 +203,8 @@ public class SpiderFlowController {
 		}
 		try (RandomAccessFileReader reader = new RandomAccessFileReader(new RandomAccessFile(logFile,"r"), index == null ? -1 : index, reversed == null || reversed)){
 			return new JsonBean<>(reader.readLine(count == null ? 10 : count,keywords,matchcase != null && matchcase,regx != null && regx));
+		} catch (PatternSyntaxException e) {
+			return new JsonBean<>(-1,"日志搜索正则表达式无效");
 		} catch(FileNotFoundException e){
 			return new JsonBean<>(0,"日志文件不存在");
 		} catch (IOException e) {

@@ -32,9 +32,8 @@ function SpiderEditor(options){
 		this.graph.setMultigraph(false);	//禁止重复连接
 		this.graph.setAllowLoops(true);		//允许自己连自己
 		this.configureDragScroll();
-		this.graph.isHtmlLabel = function(cell){
-			return !this.isSwimlane(cell);
-		}
+		// 节点名称、连线和注释统一按文本绘制
+		this.graph.setHtmlLabels(false);
 		mxConstants.MIN_HOTSPOT_SIZE = 16;
 		mxGraphHandler.prototype.guidesEnabled = true
 		//注册json编码器
