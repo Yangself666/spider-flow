@@ -62,8 +62,8 @@
 发布方在项目根目录执行以下命令，将示例镜像地址替换为实际仓库地址和版本标签。Dockerfile 使用 Maven 和 Temurin 25 构建应用，运行镜像使用 Temurin 25 JRE。推送前请使用有写入权限的账号登录镜像仓库。
 
 ```bash
-docker build -t registry.example.com/your-namespace/spider-flow:0.6.3 .
-docker push registry.example.com/your-namespace/spider-flow:0.6.3
+docker build -t registry.example.com/your-namespace/spider-flow:0.6.4 .
+docker push registry.example.com/your-namespace/spider-flow:0.6.4
 ```
 
 ### 启动服务
@@ -108,7 +108,9 @@ Java 进程使用容器启动用户运行，默认继承基础镜像的用户。
 
 ### 升级已有部署
 
-从 0.6.2 升级到 0.6.3 时，请先停用定时调度并等在途任务结束，备份数据库后向应用使用的数据库执行一次 [增量脚本](db/upgrade-0.6.3.sql)，再更新应用。脚本为 `sp_task` 增加 `result_status`。服务重启会释放内存中的暂停现场。新建实例使用包含此字段的完整建表脚本。历史记录保留原结束时间，任务列表显示“已结束”。
+从 0.6.3 升级到 0.6.4 只需更新应用，数据库结构保持不变。
+
+从 0.6.2 直接升级到 0.6.4 时，请先停用定时调度并等在途任务结束，备份数据库后向应用使用的数据库执行一次 [增量脚本](db/upgrade-0.6.3.sql)，再更新应用。脚本为 `sp_task` 增加 `result_status`。服务重启会释放内存中的暂停现场。新建实例使用包含此字段的完整建表脚本。历史记录保留原结束时间，任务列表显示“已结束”。
 
 使用仓库提供的 Compose 部署时，可在项目目录执行以下命令。
 
